@@ -28,7 +28,7 @@ def make_msi(exe):
     return exe.to_wix_msi_builder(
         "cyclonedds",
         "Cyclone DDS CLI",
-        "11.1.0",
+        "11.1.1",
         "Thijs Miedema"
     )
 

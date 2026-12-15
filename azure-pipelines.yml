@@ -24,8 +24,8 @@ jobs:
     matrix:
       'Ubuntu 24.04':
         image: ubuntu-24.04
-      'macOS 14':
-        image: macOS-14
+      'macOS 15':
+        image: macOS-15
       'Windows Server':
         image: windows-latest
   steps:
@@ -53,14 +53,14 @@ jobs:
       'Ubuntu 24.04 with Python 3.14':
         image: ubuntu-24.04
         python-version: "3.14"
-      'macOS 14 with Python 3.10':
-        image: macOS-14
+      'macOS 15 with Python 3.10':
+        image: macOS-15
         python-version: "3.10"
-      'macOS 14 with Python 3.13':
-        image: macOS-14
+      'macOS 15 with Python 3.13':
+        image: macOS-15
         python-version: "3.13"
-      'macOS 14 with Python 3.14':
-        image: macOS-14
+      'macOS 15 with Python 3.14':
+        image: macOS-15
         python-version: "3.14"
       'Windows Server with Python 3.10':
         image: windows-latest

@@ -16,7 +16,8 @@ import asyncio
 import concurrent
 import ctypes as ct
 from weakref import WeakValueDictionary
-from typing import Any, Callable, Dict, Optional, List, TYPE_CHECKING
+from dataclasses import dataclass
+from typing import Any, Callable, Dict, Optional, List, Tuple, TYPE_CHECKING
 from datetime import datetime, time, timedelta
 
 from .internal import c_call, c_callable, dds_infinity, dds_c_t, DDS, stat_keyvalue, stat_kind
@@ -65,6 +66,7 @@ class DDSException(Exception):
     DDS_RETCODE_NOT_ALLOWED_BY_SECURITY = (
         -13
     )  # When credentials are not enough to use the function
+    DDS_RETCODE_NOT_FOUND = -60  # When the requested item does not exist (extended return code)
 
     error_message_mapping = {
         DDS_RETCODE_OK: ("DDS_RETCODE_OK", "Success"),
@@ -105,6 +107,7 @@ class DDSException(Exception):
             "DDS_RETCODE_NOT_ALLOWED_BY_SECURITY",
             "Insufficient credentials supplied to use the function",
         ),
+        DDS_RETCODE_NOT_FOUND: ("DDS_RETCODE_NOT_FOUND", "The requested item was not found"),
     }
 
     def __init__(self, code: int, msg: str = None, **kwargs) -> None:
@@ -296,6 +299,58 @@ class Entity(DDS):
         raise DDSException(ret, f"Occurred when getting the GUID for {repr(self)}")
 
     guid: uuid.UUID = property(get_guid)
+
+    def get_participant_version_info(self, guid: Optional[uuid.UUID] = None) -> 'ParticipantVersionInfo':
+        """Get the vendor and version information of a participant in the domain of this entity.
+
+        The participant can be a local one or one discovered on the network, identified
+        by its GUID, for example the ``key`` of a ``DcpsParticipant`` sample read from
+        ``BuiltinTopicDcpsParticipant``. The version information is returned in full, as
+        the participant sent it during discovery.
+
+        Parameters
+        ----------
+        guid: uuid.UUID, optional
+            GUID of the participant. Defaults to the participant of this entity
+            (not available on a ``Domain``).
+
+        Returns
+        -------
+        ParticipantVersionInfo
+            The vendor id, the RTPS protocol version and the version text (``None`` if the
+            participant's vendor sends none).
+
+        Raises
+        ------
+        DDSException
+            With code ``DDS_RETCODE_NOT_FOUND`` if the participant is not (or no longer) known,
+            ``DDS_RETCODE_ILLEGAL_OPERATION`` if this entity is not in a domain, and
+            ``DDS_RETCODE_UNSUPPORTED`` if the CycloneDDS C library is too old to provide
+            this information.
+        """
+        if not hasattr(self, "_get_participant_version_info"):
+            raise DDSException(
+                DDSException.DDS_RETCODE_UNSUPPORTED,
+                "The CycloneDDS C library does not provide dds_get_participant_version_info",
+            )
+        if guid is None:
+            guid = self.participant.guid
+        cguid = dds_c_t.guid.from_python_guid(guid)
+        info = dds_c_t.participant_version_info()
+        ret = self._get_participant_version_info(self._ref, ct.byref(cguid), ct.byref(info))
+        if ret != 0:
+            raise DDSException(
+                ret, f"Occurred when getting the version information of participant {guid} via {repr(self)}"
+            )
+        try:
+            version = ct.string_at(info.version).decode("utf-8", errors="replace") if info.version else None
+            return ParticipantVersionInfo(
+                vendor_id=tuple(info.vendor_id),
+                protocol_version=tuple(info.protocol_version),
+                version=version,
+            )
+        finally:
+            self._free_participant_version_info(ct.byref(info))
 
     def read_status(self, mask: int = None) -> int:
         """Read the status bits set on this Entity. You can build a mask by using :class:`DDSStatus`.
@@ -671,6 +726,17 @@ class Entity(DDS):
     def _get_guid(
         self, entity: dds_c_t.entity, guid: ct.POINTER(dds_c_t.guid)
     ) -> dds_c_t.returnv:
+        pass
+
+    @c_call("dds_get_participant_version_info")
+    def _get_participant_version_info(
+        self, entity: dds_c_t.entity, guid: ct.POINTER(dds_c_t.guid),
+        info: ct.POINTER(dds_c_t.participant_version_info)
+    ) -> dds_c_t.returnv:
+        pass
+
+    @c_call("dds_free_participant_version_info")
+    def _free_participant_version_info(self, info: ct.POINTER(dds_c_t.participant_version_info)) -> None:
         pass
 
     @c_call("dds_read_status")
@@ -1972,6 +2038,30 @@ class Statistics(DDS):
     __repr__ = __str__
 
 
+@dataclass(frozen=True)
+class ParticipantVersionInfo:
+    """Vendor and version information of a participant, see ``Entity.get_participant_version_info``.
+
+    Attributes
+    ----------
+    vendor_id: Tuple[int, int]
+        The two octets of the DDSI-RTPS vendor id of the participant, e.g. ``(1, 0x10)``
+        for Eclipse Cyclone DDS.
+    protocol_version: Tuple[int, int]
+        The DDSI-RTPS protocol version (major, minor) the participant advertises in
+        discovery, e.g. ``(2, 5)``; ``(0, 0)`` if it sends none.
+    version: Optional[str]
+        The version information as the participant sent it, ``None`` if it sends none. The
+        format depends on the vendor: Cyclone DDS sends ``node/version/host/target/commit``
+        (older versions omit the commit), OpenSplice its own text, RTI Connext (incl. Micro),
+        eProsima Fast DDS and Twin Oaks CoreDX their product version as four numbers.
+    """
+
+    vendor_id: Tuple[int, int]
+    protocol_version: Tuple[int, int]
+    version: Optional[str]
+
+
 __all__ = [
     "DDSException",
     "Entity",
@@ -1986,5 +2076,6 @@ __all__ = [
     "QueryCondition",
     "GuardCondition",
     "WaitSet",
-    "Statistics"
+    "Statistics",
+    "ParticipantVersionInfo",
 ]

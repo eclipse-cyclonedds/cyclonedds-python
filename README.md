@@ -4,6 +4,7 @@
 [![PyPI - Python Version](https://img.shields.io/pypi/pyversions/cyclonedds)](https://pypi.org/project/cyclonedds/)
 [![PyPI](https://img.shields.io/pypi/v/cyclonedds)](https://pypi.org/project/cyclonedds/)
 [![Community](https://img.shields.io/badge/discord-join%20community-5865f2)](https://discord.gg/BkRYQPpZVV)
+[![Code Coverage](https://codecov.io/gh/eclipse-cyclonedds/cyclonedds-python/graph/badge.svg)](https://codecov.io/github/eclipse-cyclonedds/cyclonedds-python)
 
 # Python binding for Eclipse Cyclone DDS
 

@@ -1,0 +1,86 @@
+#
+# Copyright(c) 2026 ZettaScale Technology and others
+#
+# This program and the accompanying materials are made available under the
+# terms of the Eclipse Public License v. 2.0 which is available at
+# http://www.eclipse.org/legal/epl-2.0, or the Eclipse Distribution License
+# v. 1.0 which is available at
+# http://www.eclipse.org/org/documents/edl-v10.php.
+#
+# SPDX-License-Identifier: EPL-2.0 OR BSD-3-Clause
+#
+
+name: generate coverage reports
+
+on:
+  push:
+    branches: ["master"]
+  pull_request:
+    branches: ["master"]
+
+env:
+  PYTHON_VERSION: "3.13"
+  CYCLONEDDS_HOME: ${{ github.workspace }}/cyclone-install
+  CMAKE_PREFIX_PATH: ${{ github.workspace }}/cyclone-install
+
+jobs:
+  coverage:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+
+      - name: set up python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: setup.py
+
+      - name: resolve cyclonedds commit
+        id: cyclone
+        run: echo "sha=$(git ls-remote https://github.com/eclipse-cyclonedds/cyclonedds.git refs/heads/master | cut -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: restore cyclonedds build
+        id: cyclone-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: cyclone-install
+          key: cyclonedds-${{ runner.os }}-Release-${{ steps.cyclone.outputs.sha }}
+
+      - name: build cyclonedds
+        if: steps.cyclone-cache.outputs.cache-hit != 'true'
+        run: |
+          git clone https://github.com/eclipse-cyclonedds/cyclonedds.git cyclonedds_c
+          git -C cyclonedds_c checkout ${{ steps.cyclone.outputs.sha }}
+          cmake -S cyclonedds_c -B cyclonedds_c/build \
+                -DCMAKE_BUILD_TYPE=Release \
+                -DCMAKE_INSTALL_PREFIX="$CYCLONEDDS_HOME"
+          cmake --build cyclonedds_c/build --config Release --target install --parallel
+
+      - name: install cyclonedds-python
+        run: |
+          echo "$CYCLONEDDS_HOME/bin" >> "$GITHUB_PATH"
+          python -m pip install --upgrade pip wheel setuptools
+          python -m pip install .[dev]
+
+      - name: run tests with coverage (with branch coverage)
+        working-directory: tests
+        run: python -m pytest .. -vv --color=yes --cov-branch --cov-report=
+
+      - name: generate coverage report
+        run: |
+          # map the installed site-packages paths back onto the source tree
+          python -m coverage combine tests/.coverage
+          python -m coverage xml --ignore-errors --skip-empty --omit="**/__library__.py" -o coverage.xml
+
+      - name: upload coverage to codecov
+        uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f # v7.0.0
+        with:
+          use_oidc: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+          files: coverage.xml
+          fail_ci_if_error: true

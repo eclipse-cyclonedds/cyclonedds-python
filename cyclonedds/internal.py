@@ -401,6 +401,20 @@ class dds_c_t:  # noqa N801
         def as_python_guid(self) -> uuid.UUID:
             return uuid.UUID(bytes=bytes(self.v))
 
+        @classmethod
+        def from_python_guid(cls, guid: uuid.UUID) -> 'dds_c_t.guid':
+            return cls((ct.c_uint8 * 16)(*guid.bytes))
+
+    class participant_version_info(ct.Structure):  # noqa N801
+        # vendor_id has the layout of dds_vendorid_t (two octets), protocol_version
+        # that of dds_protocol_version_t (major, minor); version is a
+        # char * allocated by the C library, kept as a void pointer so ctypes
+        # does not convert it and it can be freed with
+        # dds_free_participant_version_info
+        _fields_ = [('vendor_id', ct.c_uint8 * 2),
+                    ('protocol_version', ct.c_uint8 * 2),
+                    ('version', ct.c_void_p)]
+
     class sample_info(ct.Structure):  # noqa N801
         _fields_ = [
             ('sample_state', ct.c_uint),

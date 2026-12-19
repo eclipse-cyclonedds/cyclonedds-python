@@ -32,7 +32,20 @@ def test_writeto_writer():
     )
 
     dw.write(msg)
-    assert dw.wait_for_acks(duration(seconds=1))
+    assert dw.wait_for_acks(duration(seconds=1)) is True
+
+
+def test_wait_for_acks_timeout(common_setup, mocker):
+    writer = common_setup.dw
+    mocker.patch.object(writer, "_wait_for_acks", return_value=DDSException.DDS_RETCODE_TIMEOUT)
+
+    assert writer.wait_for_acks(0) is False
+
+
+def test_wait_for_acks_negative_timeout(common_setup):
+    with pytest.raises(DDSException) as exc:
+        common_setup.dw.wait_for_acks(-1)
+    assert exc.value.code == DDSException.DDS_RETCODE_BAD_PARAMETER
 
 
 def test_writer_instance():

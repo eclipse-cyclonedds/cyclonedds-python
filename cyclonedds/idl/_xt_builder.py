@@ -992,7 +992,8 @@ class XTBuilder:
     def _xt_minimal_struct_member(cls, entity: Type[IdlStruct], name: str, _type: type) -> xt.MinimalStructMember:
         return xt.MinimalStructMember(
             common=cls._xt_common_struct_member(entity, name, _type, True),
-            detail=cls._xt_minimal_member_detail(entity, name, _type)
+            # The name hash must use the IDL name, not the Python-safe one (#105)
+            detail=cls._xt_minimal_member_detail(entity, cls._xt_idl_member_name(entity, name), _type)
         )
 
     @classmethod
@@ -1048,6 +1049,13 @@ class XTBuilder:
             flag.IS_DEFAULT = True
 
         return flag
+
+    @classmethod
+    def _xt_idl_member_name(cls, entity: Any, name: str) -> str:
+        # Members renamed for Python (keywords, union `value`/`discriminator`)
+        # carry their IDL name in an annotate.member_name annotation.
+        annotations = get_idl_field_annotations(entity).get(name)
+        return annotations["name"] if annotations and "name" in annotations else name
 
     @classmethod
     def _xt_minimal_member_detail(cls, entity: Any, name: str, _type: type) -> xt.MinimalMemberDetail:
@@ -1160,7 +1168,8 @@ class XTBuilder:
     ) -> xt.MinimalUnionMember:
         return xt.MinimalUnionMember(
             common=cls._xt_common_union_member(entity, name, _type, True),
-            detail=cls._xt_minimal_member_detail(entity, name, _type.subtype)
+            # The name hash must use the IDL name, not the Python-safe one (#105)
+            detail=cls._xt_minimal_member_detail(entity, cls._xt_idl_member_name(entity, name), _type.subtype)
         )
 
     @classmethod

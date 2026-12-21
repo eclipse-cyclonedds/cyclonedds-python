@@ -201,8 +201,10 @@ emit_field(
     idlpy_ctx_printf(ctx, "\n    %s%s: %s", name_prefix, name, type);
 
     //Reserved Python keywords support (Issue 105)
-    if (name != idlpy_identifier(node) || name_prefix[0] != 0) {
-      idlpy_ctx_printf(ctx, "\n    annotate.member_name(\"%s%s\",\"%s\")", name_prefix, name, idlpy_identifier(node));
+    // `name` is the Python-safe identifier (keywords get a "_" prefix), so compare
+    // it with the IDL identifier and record the IDL name for the XTypes builder.
+    if (strcmp(name, idl_identifier(node)) != 0 || name_prefix[0] != 0) {
+      idlpy_ctx_printf(ctx, "\n    annotate.member_name(\"%s%s\",\"%s\")", name_prefix, name, idl_identifier(node));
     }
     /////////////////////
 

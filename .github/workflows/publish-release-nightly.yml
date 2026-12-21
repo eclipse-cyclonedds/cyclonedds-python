@@ -34,12 +34,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: 'Ubuntu_24.04'
+          - name: 'Ubuntu_24.04_x86_64'
             image: ubuntu-24.04
           - name: 'macOS_15'
             image: macos-15
           - name: 'Windows_Server_2022_64_bit'
             image: windows-2022
+          - name: 'Ubuntu_24.04_aarch64'
+            image: ubuntu-24.04-arm
+          - name: 'Windows_11_arm64'
+            image: windows-11-arm
     steps:
       - uses: actions/checkout@v4
       - name: Write nightly version to setup.py

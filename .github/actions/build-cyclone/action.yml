@@ -23,12 +23,6 @@ runs:
     - uses: actions/setup-python@v5
       with:
         python-version: '3.x'
-    - name: Check the build type.
-      id: setup
-      shell: bash
-      run: |
-        [[ -n "${ARCH}" ]] || \
-          echo "ARCH=x86_64" >> "$GITHUB_ENV"
     - name: Clone the CycloneDDS repository
       id: clone_cyclone
       shell: bash
@@ -53,13 +47,15 @@ runs:
       shell: pwsh
       run: |
         $python_bin = python -m site --user-base
-        # Visual Studio is most likely used on Windows agents
-        "GENERATOR=Visual Studio 18 2026" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-        if (${env:ARCH} -match "arm*") {
-          "PLATFORM=ARM" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-        } elseif (${env:ARCH} -eq "x86") {
-          "PLATFORM=Win32" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+        # Target the runner's own architecture. The windows-11-arm image ships an older
+        # Visual Studio than windows-2025-vs2026, so let CMake pick the newest one there.
+        if ("${{ runner.arch }}" -eq "ARM64") {
+          "PLATFORM=ARM64" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          # No ARM64 OpenSSL on the runner (an x64 one cannot be loaded into an ARM64
+          # process), so build without SSL/security, like the published wheels.
+          "EXTRA_CMAKE_ARGS=-DENABLE_SSL=off -DENABLE_SECURITY=off" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
         } else {
+          "GENERATOR=Visual Studio 18 2026" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "PLATFORM=x64" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
         }
         "BUILD_TOOL_OPTIONS=-nologo" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
@@ -73,5 +69,20 @@ runs:
         cd cyclonedds_c/build
         cmake -DCMAKE_BUILD_TYPE=Release \
               -DCMAKE_INSTALL_PREFIX=../../cyclone-${{ runner.os }}-Release \
+              ${EXTRA_CMAKE_ARGS} \
               ${GENERATOR:+-G} "${GENERATOR}" -A "${PLATFORM}" ..
         cmake --build . --config Release --target install --parallel -- ${BUILD_TOOL_OPTIONS}
+    # Guard against the PR #317 failure: ddsc.dll that cannot load because the OpenSSL
+    # DLLs it imports are missing. The ARM64 build has SSL off and no OpenSSL is
+    # installed for its tests, so its ddsc.dll must not import libssl/libcrypto.
+    - name: Check ddsc.dll does not depend on OpenSSL (Windows ARM64)
+      if: runner.os == 'Windows' && runner.arch == 'ARM64'
+      shell: bash
+      run: |
+        dll="cyclone-${{ runner.os }}-Release/bin/ddsc.dll"
+        test -f "$dll" || { echo "::error::$dll not found"; exit 1; }
+        if deps=$(grep -a -o -i -E 'lib(ssl|crypto)[-_0-9a-z]*\.dll' "$dll" | sort -u) && [ -n "$deps" ]; then
+          echo "::error::ddsc.dll imports OpenSSL ($deps) but no ARM64 OpenSSL is installed for the tests"
+          exit 1
+        fi
+        echo "ddsc.dll has no OpenSSL dependency"

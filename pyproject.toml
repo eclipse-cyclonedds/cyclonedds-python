@@ -97,4 +97,14 @@ before-build = [
     "cd .."
 ]
 
+# Windows on ARM64 (built natively on the windows-11-arm runner): override the x64 platform flag
+[[tool.cibuildwheel.overrides]]
+select = "*-win_arm64"
+before-build = [
+    "cd build",
+    'cmake ..\\main -DCMAKE_INSTALL_PREFIX="..\\cyclonedds-build" -A ARM64 -DBUILD_DDSPERF=off -DENABLE_SSL=off -DENABLE_SECURITY=off',
+    "cmake --build . --config RelWithDebInfo --target install",
+    "cd .."
+]
+
 # -- End of cibuildwheel configuration -- #

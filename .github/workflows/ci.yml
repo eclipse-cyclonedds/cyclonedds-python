@@ -32,12 +32,16 @@ jobs:
             image: macos-15
           - name: 'Windows Server 2025'
             image: windows-2025-vs2026
+          - name: 'Ubuntu 24.04 aarch64'
+            image: ubuntu-24.04-arm
+          - name: 'Windows 11 arm64'
+            image: windows-11-arm
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/build-cyclone
       - uses: actions/upload-artifact@v4
         with:
-          name: cyclone-${{ runner.os }}-Release
+          name: cyclone-${{ runner.os }}-${{ runner.arch }}-Release
           path: cyclone-${{ runner.os }}-Release
 
   RuntimeTests:
@@ -92,6 +96,27 @@ jobs:
             image: windows-2025-vs2026
             python-version: "3.14"
             run-fuzzing: false
+          - name: 'Ubuntu 24.04 aarch64 with Python 3.10'
+            image: ubuntu-24.04-arm
+            python-version: "3.10"
+            run-fuzzing: false
+          - name: 'Ubuntu 24.04 aarch64 with Python 3.13'
+            image: ubuntu-24.04-arm
+            python-version: "3.13"
+            run-fuzzing: false
+          - name: 'Ubuntu 24.04 aarch64 with Python 3.14'
+            image: ubuntu-24.04-arm
+            python-version: "3.14"
+            run-fuzzing: false
+          # Windows ARM64: runtime tests on recent Pythons only (the wheels cover 3.10-3.14)
+          - name: 'Windows 11 arm64 with Python 3.13'
+            image: windows-11-arm
+            python-version: "3.13"
+            run-fuzzing: false
+          - name: 'Windows 11 arm64 with Python 3.14'
+            image: windows-11-arm
+            python-version: "3.14"
+            run-fuzzing: false
           - name: 'Fuzzer on Ubuntu 24.04 with Python 3.10'
             image: ubuntu-24.04
             python-version: "3.10"
@@ -108,7 +133,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: cyclone-${{ runner.os }}-Release
+          name: cyclone-${{ runner.os }}-${{ runner.arch }}-Release
           path: ${{ runner.temp }}/cyclone-${{ runner.os }}-Release
       - name: Set CYCLONEDDS_HOME
         id: set_cyclonedds_home

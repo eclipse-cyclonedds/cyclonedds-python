@@ -1,0 +1,42 @@
+#
+# Copyright(c) 2021 to 2022 ZettaScale Technology and others
+#
+# This program and the accompanying materials are made available under the
+# terms of the Eclipse Public License v. 2.0 which is available at
+# http://www.eclipse.org/legal/epl-2.0, or the Eclipse Distribution License
+# v. 1.0 which is available at
+# http://www.eclipse.org/org/documents/edl-v10.php.
+#
+# SPDX-License-Identifier: EPL-2.0 OR BSD-3-Clause
+#
+
+#
+# Build the source distribution and collect it with the wheels for publishing
+#
+
+name: Prepare package
+description: Build the source distribution and collect it together with the wheels in dist/
+
+runs:
+  using: composite
+  steps:
+    - name: Fetch Python 3.13
+      id: install_python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.13'
+    - name: Install build dependencies
+      id: install_deps
+      shell: bash
+      run: |
+        set -e -x
+        pip install --user --upgrade scikit-build
+    - name: Build CycloneDDS source distribution
+      id: build_cyclonedds_src_dist
+      shell: bash
+      run: |
+        BUILDING_SDIST=1 python setup.py sdist
+    - name: Collect wheels into dist
+      shell: bash
+      run: |
+        mv wheelhouse/*.whl dist/

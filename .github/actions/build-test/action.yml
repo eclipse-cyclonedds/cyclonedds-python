@@ -1,0 +1,94 @@
+#
+# Copyright(c) 2021 to 2022 ZettaScale Technology and others
+#
+# This program and the accompanying materials are made available under the
+# terms of the Eclipse Public License v. 2.0 which is available at
+# http://www.eclipse.org/legal/epl-2.0, or the Eclipse Distribution License
+# v. 1.0 which is available at
+# http://www.eclipse.org/org/documents/edl-v10.php.
+#
+# SPDX-License-Identifier: EPL-2.0 OR BSD-3-Clause
+#
+
+#
+# Run pytest testing
+#
+
+name: Build and test
+description: Install cyclonedds-python and run the pytest test suite
+
+inputs:
+  python-version:
+    description: Python version to test with
+    required: true
+  run-fuzzing:
+    description: Run the fuzzing tests instead of the regular tests
+    required: false
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    # We test for different python versions
+    - name: Install Python ${{ inputs.python-version }}
+      id: install_python
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+    - name: Obtain pip cache path
+      shell: bash
+      run: |
+        echo "PIP_CACHE=$(pip cache dir)" >> "$GITHUB_ENV"
+    - name: Retrieve pip cache
+      id: cache_pip
+      uses: actions/cache@v4
+      with:
+        key: pip-test-4-${{ runner.os }}
+        path: ${{ env.PIP_CACHE }}
+    - name: Run installers
+      id: install_cyclonedds_py
+      shell: bash
+      run: |
+        set -e -x
+        python -m pip install --user --upgrade pip wheel setuptools
+        python -m pip install --user .[dev]
+    - name: Run Flake8 Linter
+      id: flake8_lint
+      if: inputs.run-fuzzing != 'true'
+      shell: bash
+      run: |
+        python -m flake8 --select=E9,F63,F7,F82 --show-source
+        python -m flake8 --exit-zero
+    - name: Install OpenSSL (Windows)
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        choco install openssl.light -y --no-progress
+        $opensslBin = "C:\Program Files\OpenSSL-Win64\bin"
+        $opensslBin | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+    - uses: ./.github/actions/macos-loopback
+    - name: Run tests for CycloneDDS
+      id: test_cyclonedds_py
+      if: inputs.run-fuzzing != 'true'
+      shell: bash
+      run: |
+        cd tests
+        python -m pytest .. -vv --color=yes
+    - name: Run XCDR2 fuzzing tests for CycloneDDS
+      id: test_cyclonedds_py_fuzzing_xcdr2
+      if: inputs.run-fuzzing == 'true'
+      shell: bash
+      run: |
+        cd tests
+        export RSEED=$(shuf -i 1-100000 -n 1)
+        echo "Random seed used: $RSEED"
+        python -m pytest .. -vv --color=yes -k fuzzy --fuzzing num_types=100 type_seed=$RSEED xcdr_version=2 -s
+    - name: Run XCDR1 fuzzing tests for CycloneDDS
+      id: test_cyclonedds_py_fuzzing_xcdr1
+      if: inputs.run-fuzzing == 'true'
+      shell: bash
+      run: |
+        cd tests
+        export RSEED=$(shuf -i 1-100000 -n 1)
+        echo "Random seed used: $RSEED"
+        python -m pytest .. -vv --color=yes -k fuzzy --fuzzing num_types=100 type_seed=$RSEED xcdr_version=1 -s

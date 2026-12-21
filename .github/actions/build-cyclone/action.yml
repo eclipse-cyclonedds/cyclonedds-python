@@ -1,0 +1,77 @@
+#
+# Copyright(c) 2021 to 2022 ZettaScale Technology and others
+#
+# This program and the accompanying materials are made available under the
+# terms of the Eclipse Public License v. 2.0 which is available at
+# http://www.eclipse.org/legal/epl-2.0, or the Eclipse Distribution License
+# v. 1.0 which is available at
+# http://www.eclipse.org/org/documents/edl-v10.php.
+#
+# SPDX-License-Identifier: EPL-2.0 OR BSD-3-Clause
+#
+
+#
+# Action to build and cache CycloneDDS for use in python testing
+#
+
+name: Build CycloneDDS
+description: Build and cache CycloneDDS for use in python testing
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.x'
+    - name: Check the build type.
+      id: setup
+      shell: bash
+      run: |
+        [[ -n "${ARCH}" ]] || \
+          echo "ARCH=x86_64" >> "$GITHUB_ENV"
+    - name: Clone the CycloneDDS repository
+      id: clone_cyclone
+      shell: bash
+      run: |
+        git clone https://github.com/eclipse-cyclonedds/cyclonedds.git cyclonedds_c --branch master --depth 1
+        echo "master_ref=$(git -C cyclonedds_c rev-parse refs/heads/master)" >> "$GITHUB_OUTPUT"
+    - name: Check for a build cache
+      id: cyclonedds_cache
+      uses: actions/cache@v4
+      with:
+        key: cyclonedds_build-5-${{ runner.os }}-${{ runner.arch }}-Release-${{ steps.clone_cyclone.outputs.master_ref }}
+        path: cyclone-${{ runner.os }}-Release
+    - name: Setup for MacOS builds
+      id: setup_macos
+      if: runner.os == 'macOS' && steps.cyclonedds_cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        sudo /usr/libexec/ApplicationFirewall/socketfilterfw --setglobalstate off
+    - name: Setup for Windows builds
+      id: setup_windows
+      if: runner.os == 'Windows' && steps.cyclonedds_cache.outputs.cache-hit != 'true'
+      shell: pwsh
+      run: |
+        $python_bin = python -m site --user-base
+        # Visual Studio is most likely used on Windows agents
+        "GENERATOR=Visual Studio 18 2026" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+        if (${env:ARCH} -match "arm*") {
+          "PLATFORM=ARM" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+        } elseif (${env:ARCH} -eq "x86") {
+          "PLATFORM=Win32" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+        } else {
+          "PLATFORM=x64" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+        }
+        "BUILD_TOOL_OPTIONS=-nologo" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+    - name: Build CycloneDDS
+      id: cyclonedds_build
+      if: steps.cyclonedds_cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        set -e -x
+        mkdir -p cyclonedds_c/build cyclone-${{ runner.os }}-Release
+        cd cyclonedds_c/build
+        cmake -DCMAKE_BUILD_TYPE=Release \
+              -DCMAKE_INSTALL_PREFIX=../../cyclone-${{ runner.os }}-Release \
+              ${GENERATOR:+-G} "${GENERATOR}" -A "${PLATFORM}" ..
+        cmake --build . --config Release --target install --parallel -- ${BUILD_TOOL_OPTIONS}

@@ -1,0 +1,52 @@
+#
+# Copyright(c) 2021 to 2022 ZettaScale Technology and others
+#
+# This program and the accompanying materials are made available under the
+# terms of the Eclipse Public License v. 2.0 which is available at
+# http://www.eclipse.org/legal/epl-2.0, or the Eclipse Distribution License
+# v. 1.0 which is available at
+# http://www.eclipse.org/org/documents/edl-v10.php.
+#
+# SPDX-License-Identifier: EPL-2.0 OR BSD-3-Clause
+#
+
+#
+# cibuildwheel + delvewheel CycloneDDS binaries
+#
+
+name: Build wheels
+description: Build wheels with cibuildwheel and publish them as an artifact
+
+inputs:
+  python-version:
+    description: Python version used to run cibuildwheel
+    required: true
+  cibw-version:
+    description: cibuildwheel version specifier
+    required: true
+  artifact-name:
+    description: Name of the wheelhouse artifact to publish
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Fetch Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+    - name: Install dependencies
+      shell: bash
+      run: |
+        python -m pip install --user --upgrade pip
+        pip install --user "cibuildwheel==${{ inputs.cibw-version }}"
+    - uses: ./.github/actions/macos-loopback
+    - name: Build wheels
+      shell: bash
+      run: |
+        python -m cibuildwheel --output-dir wheelhouse .
+    - name: Publish wheels
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: wheelhouse

@@ -1,0 +1,133 @@
+#
+# Copyright(c) 2021 to 2022 ZettaScale Technology and others
+#
+# This program and the accompanying materials are made available under the
+# terms of the Eclipse Public License v. 2.0 which is available at
+# http://www.eclipse.org/legal/epl-2.0, or the Eclipse Distribution License
+# v. 1.0 which is available at
+# http://www.eclipse.org/org/documents/edl-v10.php.
+#
+# SPDX-License-Identifier: EPL-2.0 OR BSD-3-Clause
+#
+
+name: CI
+
+on:
+  push:
+    branches: [ '**' ]
+  pull_request:
+    branches: [ '**' ]
+
+jobs:
+  BuildCyclone:
+    name: BuildCyclone ${{ matrix.name }}
+    runs-on: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: 'Ubuntu 24.04'
+            image: ubuntu-24.04
+          - name: 'macOS 15'
+            image: macos-15
+          - name: 'Windows Server 2025'
+            image: windows-2025-vs2026
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/build-cyclone
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cyclone-${{ runner.os }}-Release
+          path: cyclone-${{ runner.os }}-Release
+
+  RuntimeTests:
+    name: RuntimeTests ${{ matrix.name }}
+    needs: BuildCyclone
+    runs-on: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: 'Ubuntu 24.04 with Python 3.10'
+            image: ubuntu-24.04
+            python-version: "3.10"
+            run-fuzzing: false
+          - name: 'Ubuntu 24.04 with Python 3.11'
+            image: ubuntu-24.04
+            python-version: "3.11"
+            run-fuzzing: false
+          - name: 'Ubuntu 24.04 with Python 3.12'
+            image: ubuntu-24.04
+            python-version: "3.12"
+            run-fuzzing: false
+          - name: 'Ubuntu 24.04 with Python 3.13'
+            image: ubuntu-24.04
+            python-version: "3.13"
+            run-fuzzing: false
+          - name: 'Ubuntu 24.04 with Python 3.14'
+            image: ubuntu-24.04
+            python-version: "3.14"
+            run-fuzzing: false
+          - name: 'macOS 15 with Python 3.10'
+            image: macos-15
+            python-version: "3.10"
+            run-fuzzing: false
+          - name: 'macOS 15 with Python 3.13'
+            image: macos-15
+            python-version: "3.13"
+            run-fuzzing: false
+          - name: 'macOS 15 with Python 3.14'
+            image: macos-15
+            python-version: "3.14"
+            run-fuzzing: false
+          - name: 'Windows Server 2025 with Python 3.10'
+            image: windows-2025-vs2026
+            python-version: "3.10"
+            run-fuzzing: false
+          - name: 'Windows Server 2025 with Python 3.13'
+            image: windows-2025-vs2026
+            python-version: "3.13"
+            run-fuzzing: false
+          - name: 'Windows Server 2025 with Python 3.14'
+            image: windows-2025-vs2026
+            python-version: "3.14"
+            run-fuzzing: false
+          - name: 'Fuzzer on Ubuntu 24.04 with Python 3.10'
+            image: ubuntu-24.04
+            python-version: "3.10"
+            run-fuzzing: true
+          - name: 'Fuzzer on Ubuntu 24.04 with Python 3.13'
+            image: ubuntu-24.04
+            python-version: "3.13"
+            run-fuzzing: true
+          - name: 'Fuzzer on Ubuntu 24.04 with Python 3.14'
+            image: ubuntu-24.04
+            python-version: "3.14"
+            run-fuzzing: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: cyclone-${{ runner.os }}-Release
+          path: ${{ runner.temp }}/cyclone-${{ runner.os }}-Release
+      - name: Set CYCLONEDDS_HOME
+        id: set_cyclonedds_home
+        shell: bash
+        run: |
+          echo "CYCLONEDDS_HOME=${{ runner.temp }}/cyclone-${{ runner.os }}-Release" >> "$GITHUB_ENV"
+          echo "CMAKE_PREFIX_PATH=${{ runner.temp }}/cyclone-${{ runner.os }}-Release" >> "$GITHUB_ENV"
+          chmod +x "${{ runner.temp }}/cyclone-${{ runner.os }}-Release"/bin/* || true
+      - name: Windows PATH setup
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          "${{ runner.temp }}\cyclone-${{ runner.os }}-Release\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+      - name: Linux/Mac PATH setup
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          echo "${{ runner.temp }}/cyclone-${{ runner.os }}-Release/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/build-test
+        with:
+          python-version: ${{ matrix.python-version }}
+          run-fuzzing: ${{ matrix.run-fuzzing }}

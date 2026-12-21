@@ -1,0 +1,76 @@
+#
+# Copyright(c) 2021 to 2022 ZettaScale Technology and others
+#
+# This program and the accompanying materials are made available under the
+# terms of the Eclipse Public License v. 2.0 which is available at
+# http://www.eclipse.org/legal/epl-2.0, or the Eclipse Distribution License
+# v. 1.0 which is available at
+# http://www.eclipse.org/org/documents/edl-v10.php.
+#
+# SPDX-License-Identifier: EPL-2.0 OR BSD-3-Clause
+#
+
+#
+# GitHub Actions workflow publishing packages
+#
+
+name: Publish release
+
+on:
+  push:
+    tags: [ '*' ]
+
+env:
+  # ---- COMMON ----
+  CIBW_VERSION: "3.2.*"
+  PY_VERSION: "3.13"
+
+jobs:
+  Build_Wheels:
+    name: Build_Wheels ${{ matrix.name }}
+    runs-on: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: 'Ubuntu_24.04'
+            image: ubuntu-24.04
+          - name: 'macOS_15'
+            image: macos-15
+          - name: 'Windows_Server_2022_64_bit'
+            image: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/build-wheel
+        with:
+          python-version: ${{ env.PY_VERSION }}
+          cibw-version: ${{ env.CIBW_VERSION }}
+          artifact-name: wheelhouse-Build_Wheels ${{ matrix.name }}
+
+  Publish:
+    runs-on: ubuntu-24.04
+    needs: Build_Wheels
+    environment: pypi
+    permissions:
+      # Required for PyPI Trusted Publishing (OIDC)
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Make directories
+        shell: bash
+        run: |
+          mkdir wheelhouse artifacts
+      - name: Download built wheels
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Collect wheels for publication
+        shell: bash
+        run: |
+          find artifacts/ -name "*.whl" -exec mv {} wheelhouse \;
+      - uses: ./.github/actions/publish-package
+      - name: Publish CycloneDDS and CycloneDDS Wheels
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          skip-existing: true

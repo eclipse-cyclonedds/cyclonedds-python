@@ -26,13 +26,34 @@
 #include "types.h"
 
 
+/* number of bytes of the UTF-8 encoded character at the start of str, 0 if it is not valid UTF-8 */
+static size_t utf8_length(const unsigned char *str, size_t len)
+{
+    const unsigned char c = str[0];
+    const size_t n = c < 0x80 ? 1 : c < 0xc2 ? 0 : c < 0xe0 ? 2 : c < 0xf0 ? 3 : c < 0xf5 ? 4 : 0;
+
+    if (n > len)
+        return 0;
+    for (size_t i = 1; i < n; i++) {
+        if ((str[i] & 0xc0) != 0x80)
+            return 0;
+    }
+    /* overlong encodings, surrogates and values above U+10FFFF */
+    if ((c == 0xe0 && str[1] < 0xa0) || (c == 0xed && str[1] > 0x9f) ||
+        (c == 0xf0 && str[1] < 0x90) || (c == 0xf4 && str[1] > 0x8f))
+        return 0;
+    return n;
+}
+
 /* escape text for use in a quoted Python string literal, free the result with free
 
    A char is a single ISO 8859-1 byte, "\xe9" is the same character in Python. Strings are
-   UTF-8, like the generated file, so there bytes outside the ASCII range are kept as is. */
+   UTF-8, like the generated file, so there valid UTF-8 is kept as is. IDL allows any byte
+   in a string, what is not valid UTF-8 is represented like Python's surrogateescape error
+   handler does: byte 0xe9 becomes "\udce9". */
 static char *escape_text(const char *str, size_t len, bool is_char)
 {
-    char *escaped = malloc(len * 4 + 1), *pos = escaped;
+    char *escaped = malloc(len * 6 + 1), *pos = escaped;
     if (escaped == NULL)
         return NULL;
 
@@ -44,7 +65,14 @@ static char *escape_text(const char *str, size_t len, bool is_char)
         } else if (c < 0x20 || c == 0x7f || (is_char && c > 0x7f)) {
             pos += snprintf(pos, 5, "\\x%02x", c);
         } else {
-            *pos++ = (char)c;
+            const size_t n = utf8_length((const unsigned char *)str + i, len - i);
+            if (n == 0) {
+                pos += snprintf(pos, 7, "\\udc%02x", c);
+            } else {
+                memcpy(pos, str + i, n);
+                pos += n;
+                i += n - 1;
+            }
         }
     }
     *pos = '\0';

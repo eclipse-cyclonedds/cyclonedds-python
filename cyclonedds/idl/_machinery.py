@@ -118,6 +118,9 @@ class CharMachine(Machine):
 
 
 class StringMachine(Machine):
+    """A string is UTF-8 in Python, but other languages may put any byte in it. Bytes that are not
+    valid UTF-8 are kept by means of surrogate escapes (PEP 383), so that no data is lost."""
+
     def __init__(self, bound=None):
         self.alignment = 4
         self.bound = bound
@@ -126,7 +129,7 @@ class StringMachine(Machine):
         if self.bound and len(value) > self.bound:
             raise Exception("String longer than bound.")
         buffer.align(4)
-        bytes = value.encode('utf-8')
+        bytes = value.encode('utf-8', 'surrogateescape')
         buffer.write('I', 4, len(bytes) + 1)
         buffer.write_bytes(bytes)
         buffer.write('b', 1, 0)
@@ -136,7 +139,7 @@ class StringMachine(Machine):
         numbytes = buffer.read('I', 4)
         bytes = buffer.read_bytes(numbytes - 1)
         buffer.read('b', 1)
-        return bytes.decode('utf-8')
+        return bytes.decode('utf-8', 'surrogateescape')
 
     def key_scan(self) -> KeyScanner:
         if self.bound:

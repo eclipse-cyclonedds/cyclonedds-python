@@ -489,7 +489,9 @@ static void serdata_get_keyhash (const ddsi_serdata_t *d, struct ddsi_keyhash *b
   dds_istream_t is;
   dds_istream_init_well_formed (&is, cserdata(d)->key_size, cserdata(d)->key, DDSI_RTPS_CDR_ENC_VERSION_2);
   // RTPS 2.5 9.6.4.8: the key hash is based on the big-endian PLAIN_CDR2 representation of the key,
-  // regardless of the data representation used for the sample
+  // regardless of the data representation used for the sample. Cyclone DDS C releases up to and including
+  // 11.1.1 use the data representation of the sample instead, so for XCDR1 samples those may have another
+  // key hash for the same key.
   dds_ostreamBE_t os;
   dds_ostreamBE_init (&os, &cdrstream_allocator, 16, DDSI_RTPS_CDR_ENC_VERSION_2);
   hexdump ("keyhash input", is.m_buffer, is.m_size);

@@ -1,6 +1,8 @@
+from dataclasses import dataclass
 import pytest
 import random
 
+import cyclonedds.pub
 from cyclonedds.core import DDSException
 from cyclonedds.domain import DomainParticipant
 from cyclonedds.topic import Topic
@@ -8,8 +10,16 @@ from cyclonedds.pub import Publisher, DataWriter
 from cyclonedds.util import duration, isgoodentity
 from cyclonedds.sub import DataReader
 from cyclonedds.core import Qos, Policy
+from cyclonedds.idl import IdlStruct
+from cyclonedds.idl.annotations import keylist
 
 from support_modules.testtopics import Message, MessageKeyed
+
+
+@dataclass
+@keylist(["name"])
+class PaddedKey(IdlStruct):
+    name: str
 
 
 def test_initialize_writer():
@@ -116,3 +126,42 @@ def test_get_matched_subscription_data():
         matched_data = dw.get_matched_subscription_data(handle)
         print(f"matched data = {matched_data.key}")
         assert matched_data is not None
+
+
+@pytest.mark.parametrize("use_version_2", [False, True])
+@pytest.mark.parametrize("length", range(4))
+def test_writer_records_padding(monkeypatch, use_version_2, length):
+    # The data is padded to a multiple of 4 bytes, the reader finds the number of padding bytes in the header
+    sent = {}
+    for name in ("write", "write_ts", "writedispose", "writedispose_ts", "dispose", "dispose_ts", "register_instance",
+                 "unregister_instance", "unregister_instance_ts", "lookup_instance"):
+        def capture(ref, data, *timestamp, name=name):
+            sent[name] = data
+            return 1
+        monkeypatch.setattr(cyclonedds.pub, f"ddspy_{name}", capture)
+
+    representation = Policy.DataRepresentation(use_cdrv0_representation=not use_version_2, use_xcdrv2_representation=use_version_2)
+    dp = DomainParticipant(0)
+    dw = DataWriter(dp, Topic(dp, "PaddedKey", PaddedKey), qos=Qos(representation))
+    sample = PaddedKey("x" * length)
+
+    dw.write(sample)
+    dw.write(sample, 1)
+    dw.write_dispose(sample)
+    dw.write_dispose(sample, 1)
+    dw.dispose(sample)
+    dw.dispose(sample, 1)
+    dw.register_instance(sample)
+    dw.unregister_instance(sample)
+    dw.unregister_instance(sample, 1)
+    dw.lookup_instance(sample)
+
+    assert len(sent) == 10
+    for name, data in sent.items():
+        serialize = sample.serialize if name.startswith("write") else sample.serialize_key
+        expected = serialize(use_version_2=use_version_2)
+        padding = data[3] & 3
+        assert len(data) % 4 == 0
+        assert padding == -len(expected) % 4
+        assert data[:3] == expected[:3]
+        assert data[4:] == expected[4:] + b"\0" * padding

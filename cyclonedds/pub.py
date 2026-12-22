@@ -31,6 +31,16 @@ if TYPE_CHECKING:
     import cyclonedds
 
 
+def _pad_cdr(ser: bytes) -> bytes:
+    """Pad serialized data to a multiple of 4 bytes, as required for RTPS. The number of padding bytes
+    goes into the two least significant bits of the options in the CDR header (XTypes 1.3, 7.6.3.1.2),
+    so that a reader can tell them from data."""
+    padding = -len(ser) % 4
+    if padding == 0:
+        return ser
+    return b"".join((ser[:3], bytes((ser[3] | padding,)), ser[4:], b"\0" * padding))
+
+
 class Publisher(Entity):
     def __init__(
             self,
@@ -184,8 +194,7 @@ class DataWriter(Entity, Generic[_T]):
         if not isinstance(sample, self.data_type):
             raise TypeError(f"{sample} is not of type {self.data_type}")
 
-        ser = sample.serialize(use_version_2=self._use_version_2)
-        ser = ser.ljust((len(ser) + 4 - 1) & ~(4 - 1), b'\0')
+        ser = _pad_cdr(sample.serialize(use_version_2=self._use_version_2))
 
         if timestamp is not None:
             ret = ddspy_write_ts(self._ref, ser, timestamp)
@@ -207,8 +216,7 @@ class DataWriter(Entity, Generic[_T]):
         timestamp
             The sample's source_timestamp (in nanoseconds since the UNIX Epoch)
         """
-        ser = sample.serialize(use_version_2=self._use_version_2)
-        ser = ser.ljust((len(ser) + 4 - 1) & ~(4 - 1), b'\0')
+        ser = _pad_cdr(sample.serialize(use_version_2=self._use_version_2))
 
         if timestamp is not None:
             ret = ddspy_writedispose_ts(self._ref, ser, timestamp)
@@ -230,8 +238,7 @@ class DataWriter(Entity, Generic[_T]):
         timestamp
             The sample's source_timestamp (in nanoseconds since the UNIX Epoch)
         """
-        ser = sample.serialize_key(use_version_2=self._use_version_2)
-        ser = ser.ljust((len(ser) + 4 - 1) & ~(4 - 1), b'\0')
+        ser = _pad_cdr(sample.serialize_key(use_version_2=self._use_version_2))
 
         if timestamp is not None:
             ret = ddspy_dispose_ts(self._ref, ser, timestamp)
@@ -262,8 +269,7 @@ class DataWriter(Entity, Generic[_T]):
             raise DDSException(ret, f"Occurred while disposing in {repr(self)}")
 
     def register_instance(self, sample: _T) -> int:
-        ser = sample.serialize_key(use_version_2=self._use_version_2)
-        ser = ser.ljust((len(ser) + 4 - 1) & ~(4 - 1), b'\0')
+        ser = _pad_cdr(sample.serialize_key(use_version_2=self._use_version_2))
 
         ret = ddspy_register_instance(self._ref, ser)
         if ret < 0:
@@ -279,8 +285,7 @@ class DataWriter(Entity, Generic[_T]):
         timestamp
             The timestamp used at registration (in nanoseconds since the UNIX Epoch)
         """
-        ser = sample.serialize_key(use_version_2=self._use_version_2)
-        ser = ser.ljust((len(ser) + 4 - 1) & ~(4 - 1), b'\0')
+        ser = _pad_cdr(sample.serialize_key(use_version_2=self._use_version_2))
 
         if timestamp is not None:
             ret = ddspy_unregister_instance_ts(self._ref, ser, timestamp)
@@ -330,8 +335,7 @@ class DataWriter(Entity, Generic[_T]):
         """
         This operation takes a sample and returns an instance handle to be used for subsequent operations.
         """
-        ser = sample.serialize_key(use_version_2=self._use_version_2)
-        ser = ser.ljust((len(ser) + 4 - 1) & ~(4 - 1), b'\0')
+        ser = _pad_cdr(sample.serialize_key(use_version_2=self._use_version_2))
 
         ret = ddspy_lookup_instance(self._ref, ser)
         if ret < 0:

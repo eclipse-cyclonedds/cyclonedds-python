@@ -130,6 +130,13 @@ def test_hashid_uses_idl_name_or_explicit_string():
     assert _member_ids(HashIdStruct) == {"_class": _name_id("class"), "bar": _name_id("foo")}
 
 
+def test_complete_type_object_keeps_hashid_of_renamed_member():
+    _, complete = _type_objects(HashIdStruct)
+    to = complete[bytes(XTBuilder.process_type(HashIdStruct)[0].complete.typeid_with_size.type_id.value)]
+    details = [m.detail for m in to.value.value.member_seq]
+    assert [(d.name, d.ann_builtin and d.ann_builtin.hash_id) for d in details] == [("class", ""), ("bar", "foo")]
+
+
 def test_autoid_hash_member_id_on_the_wire():
     # The mutable encoding carries the member id in the EMHEADER after the
     # 4 byte encapsulation header and the 4 byte DHEADER.
@@ -155,16 +162,37 @@ module kwtest {
         @hashid long class;
         @hashid("foo") long bar;
     };
+    @final @autoid(HASH)
+    union AutoidHashUnion switch (long) {
+        case 0: long value;
+        case 1: long from;
+        case 2: long plain;
+    };
+    @final
+    union MemberIdUnion switch (long) {
+        case 0: @id(7) long value;
+        case 1: @hashid long from;
+        case 2: @hashid("foo") long bar;
+        case 3: long plain;
+    };
 };
 """
 
-# Minimal TypeIdentifiers (EK_MINIMAL hash) that idlc -l c generates for the
-# types above. Minimal TypeObjects contain no type name, so they do not depend on
-# the module the types are declared in.
+# TypeIdentifiers (EK_MINIMAL and EK_COMPLETE hashes) that idlc -l c generates for
+# the types above. Minimal TypeObjects contain no type name, so those do not depend
+# on the module the types are declared in; the complete ones do.
 IDLC_C_MINIMAL_IDS = {
     "MyVariantA": "95f2dc66e6c655251ccbe83e778e",
     "AutoidHash": "42237e3f92a1ebe977d028a388e8",
     "HashId": "155fd7873d9d39ca9786f5871bb9",
+    "AutoidHashUnion": "398d905976e165ff5c02239707c6",
+    "MemberIdUnion": "ba4c31725fbea61674216627a74d",
+}
+IDLC_C_COMPLETE_IDS = {
+    "AutoidHash": "025cbc9f403d9e14a53b058b48fe",
+    "HashId": "6dcc04a88fec76c6bbbabf10adb7",
+    "AutoidHashUnion": "05bca868e3ab7987f3ff55ce92a7",
+    "MemberIdUnion": "01961c87612bf1cb17fdc759fe09",
 }
 
 
@@ -206,8 +234,10 @@ def test_idlc_generated_keyword_member_matches_c_typeid(tmp_path):
     finally:
         sys.path.pop(0)
 
-    minimal_ids = {
-        name: bytes(XTBuilder.process_type(getattr(module, name))[0].minimal.typeid_with_size.type_id.value).hex()
-        for name in IDLC_C_MINIMAL_IDS
-    }
-    assert minimal_ids == IDLC_C_MINIMAL_IDS
+    type_info = {name: XTBuilder.process_type(getattr(module, name))[0] for name in IDLC_C_MINIMAL_IDS}
+    assert {
+        name: bytes(ti.minimal.typeid_with_size.type_id.value).hex() for name, ti in type_info.items()
+    } == IDLC_C_MINIMAL_IDS
+    assert {
+        name: bytes(type_info[name].complete.typeid_with_size.type_id.value).hex() for name in IDLC_C_COMPLETE_IDS
+    } == IDLC_C_COMPLETE_IDS

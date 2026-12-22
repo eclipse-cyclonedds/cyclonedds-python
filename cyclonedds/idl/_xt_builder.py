@@ -998,16 +998,9 @@ class XTBuilder:
 
     @classmethod
     def _xt_complete_struct_member(cls, entity: Type[IdlStruct], name: str, _type: type) -> xt.CompleteStructMember:
-        # Reserved Python keywords support (#105)
-        annotations = get_idl_field_annotations(entity).get(name)
-        realName = annotations["name"] if annotations and "name" in annotations else name
-        #######################
-
         return xt.CompleteStructMember(
             common=cls._xt_common_struct_member(entity, name, _type, False),
-            #Reserved Python keywords support (Issue 105):
-            detail=cls._xt_complete_member_detail(entity, realName, _type)
-            #######################
+            detail=cls._xt_complete_member_detail(entity, name, _type)
         )
 
     @classmethod
@@ -1069,7 +1062,8 @@ class XTBuilder:
         field_a = get_idl_field_annotations(entity)
         annotations = field_a.get(name, {})
         return xt.CompleteMemberDetail(
-            name=name,
+            # Annotations are stored under the Python name, the TypeObject has the IDL name (#105)
+            name=cls._xt_idl_member_name(entity, name),
             ann_builtin=cls._xt_applied_builtin_member_annotations(annotations, _type),
             ann_custom=None
         )
@@ -1176,16 +1170,9 @@ class XTBuilder:
     def _xt_complete_union_member(
         cls, entity: Type[IdlUnion], name: str, _type: Type[Any]
     ) -> xt.CompleteUnionMember:
-        # Reserved Python keywords support (#105)
-        annotations = get_idl_field_annotations(entity).get(name)
-        realName = annotations["name"] if annotations and "name" in annotations else name
-        #######################
-
         return xt.CompleteUnionMember(
             common=cls._xt_common_union_member(entity, name, _type, False),
-            #Reserved Python keywords support (Issue 105):
-            detail=cls._xt_complete_member_detail(entity, realName, _type.subtype)
-            #######################
+            detail=cls._xt_complete_member_detail(entity, name, _type.subtype)
         )
 
     @classmethod

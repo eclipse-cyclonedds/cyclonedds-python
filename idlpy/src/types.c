@@ -129,6 +129,38 @@ emit_module(
     return ret;
 }
 
+/* emit the @hashid or @id annotation of a struct or union member */
+static void
+emit_member_id(
+    idlpy_ctx ctx,
+    const char *name_prefix,
+    const char *name,
+    const idl_annotation_appl_t *annotations,
+    const idl_declarator_t *declarator)
+{
+    for (const idl_annotation_appl_t *a = annotations; a; a = idl_next(a)) {
+        if (strcmp(a->annotation->name->identifier, "hashid") != 0)
+            continue;
+
+        if (a->parameters) {
+            idlpy_ctx_printf(ctx, "\n    annotate.member_hash_id(\"%s%s\", \"%s\")",
+                name_prefix, name,
+                ((const idl_literal_t *)a->parameters->const_expr)->value.str
+            );
+        } else {
+            idlpy_ctx_printf(ctx, "\n    annotate.member_hash_id(\"%s%s\")", name_prefix, name);
+        }
+        return;
+    }
+
+    if (declarator->id.annotation != NULL) {
+        idlpy_ctx_printf(ctx, "\n    annotate.member_id(\"%s%s\", %" PRIu32 ")",
+            name_prefix, name,
+            declarator->id.value
+        );
+    }
+}
+
 /* members with multiple declarators result in multiple members */
 static idl_retcode_t
 emit_field(
@@ -224,31 +256,14 @@ emit_field(
             idlpy_ctx_printf(ctx, "\n    annotate.external(\"%s\")", name);
         }
 
-        bool hash_id_set = false;
-        for (idl_annotation_appl_t *a = ((idl_node_t *) member)->annotations; a; a = idl_next (a)) {
-            if (!strcmp (a->annotation->name->identifier, "hashid")) {
-                hash_id_set = true;
-                if (a->parameters) {
-
-                    idlpy_ctx_printf(ctx, "\n    annotate.member_hash_id(\"%s\", \"%s\")",
-                        name,
-                        ((const idl_literal_t *)a->parameters->const_expr)->value.str
-                    );
-                } else {
-                    idlpy_ctx_printf(ctx, "\n    annotate.member_hash_id(\"%s\")",
-                        name
-                    );
-                }
-            }
+        emit_member_id(ctx, name_prefix, name, ((const idl_node_t *) member)->annotations, member->declarators);
         // FIXME: implement unit, min, max
-        }
+    }
+    else if (idl_is_case(parent)) {
 
-        if (!hash_id_set && member->declarators->id.annotation != NULL) {
-            idlpy_ctx_printf(ctx, "\n    annotate.member_id(\"%s\", %" PRIu32 ")",
-                name,
-                member->declarators->id.value
-            );
-        }
+        const idl_case_t *mycase = (const idl_case_t*) parent;
+
+        emit_member_id(ctx, name_prefix, name, ((const idl_node_t *) mycase)->annotations, mycase->declarator);
     }
 
     free(type);
@@ -449,6 +464,18 @@ static void union_decoration(idlpy_ctx ctx, const void *node)
         break;
     case IDL_MUTABLE:
         idlpy_ctx_printf(ctx, "@annotate.mutable\n");
+        break;
+    default:
+        break;
+    }
+
+    switch (_union->autoid.value)
+    {
+    case IDL_HASH:
+        idlpy_ctx_printf(ctx, "@annotate.autoid(\"hash\")\n");
+        break;
+    case IDL_SEQUENTIAL:
+        idlpy_ctx_printf(ctx, "@annotate.autoid(\"sequential\")\n");
         break;
     default:
         break;

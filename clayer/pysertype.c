@@ -40,9 +40,6 @@ typedef struct ddspy_sertype {
   PyObject *my_py_type;
   bool keyless;
 
-  bool v1_key_maxsize_bigger_16;
-  bool v2_key_maxsize_bigger_16;
-
   // xtypes
   unsigned char *typeinfo_ser_data;
   uint32_t typeinfo_ser_sz;
@@ -486,17 +483,15 @@ static void serdata_get_keyhash (const ddsi_serdata_t *d, struct ddsi_keyhash *b
     return;
   }
 
-  bool is_v2 = cserdata(d)->is_v2;
-  bool v1_key_maxsize_bigger_16 = csertype (cserdata(d))->v1_key_maxsize_bigger_16;
-  bool v2_key_maxsize_bigger_16 = csertype (cserdata(d))->v2_key_maxsize_bigger_16;
-
   assert (cserdata(d)->key != NULL);
   assert (cserdata(d)->key_size > 0);
 
   dds_istream_t is;
   dds_istream_init_well_formed (&is, cserdata(d)->key_size, cserdata(d)->key, DDSI_RTPS_CDR_ENC_VERSION_2);
+  // RTPS 2.5 9.6.4.8: the key hash is based on the big-endian PLAIN_CDR2 representation of the key,
+  // regardless of the data representation used for the sample
   dds_ostreamBE_t os;
-  dds_ostreamBE_init (&os, &cdrstream_allocator, 16, is_v2 ? DDSI_RTPS_CDR_ENC_VERSION_2 : DDSI_RTPS_CDR_ENC_VERSION_1);
+  dds_ostreamBE_init (&os, &cdrstream_allocator, 16, DDSI_RTPS_CDR_ENC_VERSION_2);
   hexdump ("keyhash input", is.m_buffer, is.m_size);
   dds_stream_extract_keyBE_from_key (&is, &os, DDS_CDR_KEY_SERIALIZATION_KEYHASH, &cdrstream_allocator, &csertype (cserdata(d))->cdrstream_desc);
   assert (is.m_index == cserdata(d)->key_size);
@@ -505,13 +500,12 @@ static void serdata_get_keyhash (const ddsi_serdata_t *d, struct ddsi_keyhash *b
   void *be_key = os.x.m_buffer;
   size_t be_keysz = os.x.m_index;
 
-  if (be_keysz < 16)
-    memset ((char *)be_key + be_keysz, 0, 16 - be_keysz);
-  if (force_md5 || (is_v2 && v2_key_maxsize_bigger_16) || (!is_v2 && v1_key_maxsize_bigger_16))
+  // It is the maximum size of the key that matters for using MD5, not that of the actual key
+  if (force_md5 || !(csertype (cserdata(d))->cdrstream_desc.flagset & DDS_TOPIC_FIXED_KEY_XCDR2_KEYHASH))
   {
     ddsrt_md5_state_t md5st;
     ddsrt_md5_init (&md5st);
-    ddsrt_md5_append (&md5st, be_key, be_keysz > 16 ? (uint32_t)be_keysz : 16);
+    ddsrt_md5_append (&md5st, be_key, (uint32_t) be_keysz);
     ddsrt_md5_finish (&md5st, buf->value);
   }
   else
@@ -862,8 +856,6 @@ static dds_return_t init_cdrstream_descriptor (ddspy_sertype_t *sertype)
     ddsi_topic_descriptor_fini (&desc);
     goto err;
   }
-  sertype->v1_key_maxsize_bigger_16 = !(sertype->cdrstream_desc.flagset & DDS_TOPIC_FIXED_KEY);
-  sertype->v2_key_maxsize_bigger_16 = !(sertype->cdrstream_desc.flagset & DDS_TOPIC_FIXED_KEY_XCDR2);
   ddsi_topic_descriptor_fini (&desc);
 
  err:

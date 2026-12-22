@@ -14,6 +14,7 @@ from typing import Optional, cast, Any, ClassVar, Mapping, Dict, Tuple, TYPE_CHE
 from collections import deque
 from enum import EnumMeta, Enum
 from inspect import isclass
+from itertools import chain
 from struct import unpack
 from hashlib import md5
 import threading
@@ -360,7 +361,8 @@ class IdlMeta(type):
         return f"{cls.__name__}(IdlStruct, idl_typename='{cls.__idl_typename__}')"
 
 
-def _union_default_finder(_type, cases):
+def _union_default_finder(_type, cases, has_default):
+    """Find the discriminator that selects the default branch, or no branch at all"""
     if isclass(_type) and issubclass(_type, Enum):
         # non-optimal for sure, but should be used rarely
         used = set(e.value for e in _type)
@@ -370,41 +372,36 @@ def _union_default_finder(_type, cases):
         # TODO: bit bound check?
         return i
 
-    if _type == bool:
-        if True not in cases:
-            return True
-        elif False not in cases:
-            return False
-        raise TypeError("No space in discriminated union for default value.")
+    def signed(bits):
+        return chain(range(-1, -(1 << (bits - 1)) - 1, -1), range(1 << (bits - 1)))
 
-    val, inc, end = {
-        types.int8: (-1, -1, -128),
-        types.int16: (-1, -1, -32768),
-        types.int32: (-1, -1, -2147483648),
-        types.int64: (-1, -1, -9223372036854775808),
-        int: (-1, -1, -9223372036854775808),
-        types.byte: (0, 1, 255),
-        types.uint8: (0, 1, 255),
-        types.uint16: (0, 1, 65535),
-        types.uint32: (0, 1, 4294967295),
-        types.uint64: (0, 1, 18446744073709551615),
-        types.char: (0, 1, 127)
-    }.get(_type, (None, None, None))
+    values = {
+        bool: (True, False),
+        types.int8: signed(8),
+        types.int16: signed(16),
+        types.int32: signed(32),
+        types.int64: signed(64),
+        int: signed(64),
+        types.byte: range(1 << 8),
+        types.uint8: range(1 << 8),
+        types.uint16: range(1 << 16),
+        types.uint32: range(1 << 32),
+        types.uint64: range(1 << 64),
+        types.char: map(chr, range(1 << 8))
+    }.get(_type)
 
-    if val is None:
+    if values is None:
         raise TypeError(f"{_type} is not a valid discriminator type for an IdlUnion.")
 
-    if _type == types.char:
-        cases = {ord(label) for label in cases}
+    for value in values:
+        if value not in cases:
+            return value
 
-    while True:
-        if val not in cases:
-            if _type == types.char:
-                return chr(val)
-            return val
-        if val == end:
-            raise TypeError("No space in discriminated union for default value.")
-        val += inc
+    if has_default:
+        raise TypeError("No space in discriminated union for default value.")
+
+    # The labels cover all values, so there is a branch for the default value of the discriminator type
+    return {bool: False, types.char: "\0"}.get(_type, 0)
 
 
 class IdlUnionMeta(IdlMeta):
@@ -480,7 +477,8 @@ class IdlUnionMeta(IdlMeta):
         new_cls.__idl_default__ = default
         new_cls.__idl_names__ = names
         new_cls.__idl_discriminator__ = namespace['__idl_discriminator__']
-        new_cls.__idl_default_discriminator__ = _union_default_finder(namespace['__idl_discriminator__'], cases)
+        new_cls.__idl_default_discriminator__ = _union_default_finder(
+            namespace['__idl_discriminator__'], cases, default is not None)
 
         return new_cls
 

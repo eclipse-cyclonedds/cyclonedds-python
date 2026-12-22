@@ -25,6 +25,12 @@ class CharUnion(IdlUnion, discriminator=char):
     b: case["\xe9", str]
 
 
+@annotate.final
+class AsciiUnion(IdlUnion, discriminator=char):
+    a: case[[chr(i) for i in range(128)], int32]
+    b: default[str]
+
+
 @pytest.mark.parametrize("use_version_2", [False, True])
 def test_char_is_unsigned_byte(use_version_2):
     @dataclass
@@ -46,16 +52,23 @@ def test_char_union_default_discriminator_is_not_a_label():
     assert CharDefaultUnion.deserialize(sample.serialize()).b == 1
 
 
+def test_char_union_default_discriminator_above_ascii():
+    sample = AsciiUnion(b="x")
+    assert sample.serialize()[4] == 0x80
+    assert AsciiUnion.deserialize(sample.serialize()).b == "x"
+
+
 @pytest.mark.skipif(not cyclonedds.internal.feature_type_discovery, reason="type discovery is disabled")
-def test_char_union_from_type_object():
+@pytest.mark.parametrize("union", [CharUnion, AsciiUnion])
+def test_char_union_from_type_object(union):
     dp = DomainParticipant(0)
-    tp = Topic(dp, f"CharUnion{random.randint(1000000, 9999999)}", CharUnion)
+    tp = Topic(dp, f"CharUnion{random.randint(1000000, 9999999)}", union)
     dr = DataReader(dp, tp)
 
-    type_id = CharUnion.__idl__.get_type_id()
+    type_id = union.__idl__.get_type_id()
     datatype, _ = get_types_for_typeid(dp, type_id, duration(seconds=1))
     assert datatype.__idl__.get_type_id() == type_id
 
     dw = DataWriter(dp, Topic(dp, tp.name, datatype))
     dw.write(datatype(b="x"))
-    assert dr.take_next() == CharUnion(b="x")
+    assert dr.take_next().b == "x"

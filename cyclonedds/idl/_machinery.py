@@ -333,6 +333,13 @@ class SequenceMachine(Machine):
         return []
 
 
+def _union_from_discriminator(machine, label):
+    """Construct a union of which only the discriminator is present in the data. Like the
+    non-key members of a struct, the selected branch gets its default value."""
+    branch = machine.labels_submachines.get(label, machine.default)
+    return machine.type(discriminator=label, value=None if branch is None else branch.default_initialize())
+
+
 class UnionMachine(Machine):
     def __init__(self, type, discriminator_machine, labels_submachines, default_case=None):
         self.type = type
@@ -341,12 +348,13 @@ class UnionMachine(Machine):
         self.alignment = max(self.alignment, discriminator_machine.alignment)
         self.discriminator = discriminator_machine
         self.default = default_case
-        self.discriminator_is_key = type.__idl_annotations__.get("discriminator_is_key", False)
+        self.discriminator_is_key = type.__idl_discriminator_is_key__
 
     def serialize(self, buffer, union, serialize_kind=SerializeKind.DataSample, key_enabled=KeyEnabled.InKeylist):
         discr, value = union.get()
 
-        if (serialize_kind == SerializeKind.KeyDefinitionOrder or serialize_kind == SerializeKind.KeyNormalized) and self.discriminator_is_key:
+        # The key of a union with a key discriminator consists of the discriminator only
+        if serialize_kind != SerializeKind.DataSample and self.discriminator_is_key:
             try:
                 if discr is None:
                     self.discriminator.serialize(buffer, union.__idl_default_discriminator__, serialize_kind, key_enabled)
@@ -373,6 +381,9 @@ class UnionMachine(Machine):
 
     def deserialize(self, buffer, deserialize_kind=DeserializeKind.DataSample, key_enabled=KeyEnabled.InKeylist):
         label = self.discriminator.deserialize(buffer, deserialize_kind, key_enabled)
+
+        if deserialize_kind != DeserializeKind.DataSample and self.discriminator_is_key:
+            return _union_from_discriminator(self, label)
 
         if label not in self.labels_submachines:
             if self.default:
@@ -907,7 +918,7 @@ class DelimitedCdrAppendableUnionMachine(Machine):
         self.alignment = 4
         self.discriminator = discriminator_machine
         self.default = default_case
-        self.discriminator_is_key = type.__idl_annotations__.get("discriminator_is_key", False)
+        self.discriminator_is_key = type.__idl_discriminator_is_key__
 
     def serialize(self, buffer, union, serialize_kind=SerializeKind.DataSample, key_enabled=KeyEnabled.InKeylist):
         # write dummy header
@@ -918,18 +929,13 @@ class DelimitedCdrAppendableUnionMachine(Machine):
         dpos = buffer.tell()
         discr, value = union.get()
 
-        if (serialize_kind == SerializeKind.KeyDefinitionOrder or serialize_kind == SerializeKind.KeyNormalized) and self.discriminator_is_key:
-            try:
-                if discr is None:
-                    self.discriminator.serialize(buffer, union.__idl_default_discriminator__, serialize_kind)
-                else:
-                    self.discriminator.serialize(buffer, discr, serialize_kind)
-                return
-            except Exception as e:
-                raise Exception(f"Failed to encode union, {self.type}, value is {value}") from e
+        # The key of a union with a key discriminator consists of the discriminator only
+        key_only = serialize_kind != SerializeKind.DataSample and self.discriminator_is_key
 
         try:
-            if discr is None:
+            if key_only:
+                self.discriminator.serialize(buffer, union.__idl_default_discriminator__ if discr is None else discr, serialize_kind)
+            elif discr is None:
                 self.discriminator.serialize(buffer, union.__idl_default_discriminator__)
                 if self.default:
                     self.default.serialize(buffer, value, serialize_kind)
@@ -959,19 +965,17 @@ class DelimitedCdrAppendableUnionMachine(Machine):
         label = self.discriminator.deserialize(buffer, deserialize_kind)
         lpos = buffer.tell()
 
-        if label not in self.labels_submachines:
-            if lpos == hpos + size:
-                return self.default_initialize()
+        key_only = deserialize_kind != DeserializeKind.DataSample and self.discriminator_is_key
+        if key_only or lpos == hpos + size:
+            buffer.seek(hpos + size)
+            return _union_from_discriminator(self, label)
 
-            if self.default:
-                contents = self.default.deserialize(buffer, deserialize_kind)
-            else:
-                contents = None
+        if label in self.labels_submachines:
+            contents = self.labels_submachines[label].deserialize(buffer, deserialize_kind)
+        elif self.default:
+            contents = self.default.deserialize(buffer, deserialize_kind)
         else:
-            if lpos == hpos + size:
-                contents = self.labels_submachines[label].default_initialize()
-            else:
-                contents = self.labels_submachines[label].deserialize(buffer, deserialize_kind)
+            contents = None
 
         buffer.seek(hpos + size)
         return self.type(discriminator=label, value=contents)

@@ -8,7 +8,7 @@ from cyclonedds.topic import Topic
 from cyclonedds.pub import DataWriter
 from cyclonedds.sub import DataReader
 from cyclonedds.util import duration
-from cyclonedds.idl import IdlStruct, types as pt
+from cyclonedds.idl import IdlStruct, IdlUnion, annotations as annotate, types as pt
 
 from support_modules.test_fullxcdr2_classes import XBitmask, XEnum, XStruct, XUnion
 
@@ -88,3 +88,48 @@ def test_dynamic_repeated_typedef_array():
     wr.write(d([1,2], [1,2]))
     assert rd.read()[0].foo[0] == 1
 
+
+
+@dataclass
+@annotate.mutable
+class HashIdStruct(IdlStruct, typename="kwtest.HashId"):
+    _class: pt.int32
+    annotate.member_name("_class", "class")
+    annotate.member_hash_id("_class")
+    bar: pt.int32
+    annotate.member_hash_id("bar", "foo")
+
+
+@annotate.final
+class MemberIdUnion(IdlUnion, discriminator=pt.int32, typename="kwtest.MemberIdUnion"):
+    _value: pt.case[0, pt.int32]
+    annotate.member_name("_value", "value")
+    annotate.member_id("_value", 7)
+    _from: pt.case[1, pt.int32]
+    annotate.member_name("_from", "from")
+    annotate.member_hash_id("_from")
+    bar: pt.case[2, pt.int32]
+    annotate.member_hash_id("bar", "foo")
+    plain: pt.case[3, pt.int32]
+
+
+# The complete TypeIdentifiers are those idlc -l c generates for the equivalent
+# IDL types in test_keyword_member_names.py, i.e. what a C writer advertises.
+@pytest.mark.parametrize("original,sample,c_complete_id", [
+    (HashIdStruct, {"_class": 1, "bar": 2}, "6dcc04a88fec76c6bbbabf10adb7"),
+    (MemberIdUnion, {"bar": 2}, "01961c87612bf1cb17fdc759fe09"),
+])
+def test_dynamic_type_keeps_hashid(original, sample, c_complete_id):
+    dp = DomainParticipant()
+    topic_name = f"DynTestHashId{original.__name__}"
+    rd = DataReader(dp, Topic(dp, topic_name, original))
+
+    type_id = original.__idl__.get_type_id()
+    assert bytes(type_id.value).hex() == c_complete_id
+
+    datatype, _ = get_types_for_typeid(dp, type_id, duration(seconds=1))
+    assert datatype.__idl__.get_type_id() == type_id
+
+    wr = DataWriter(dp, Topic(dp, topic_name, datatype))
+    wr.write(datatype(**sample))
+    assert rd.read()[0] == original(**sample)

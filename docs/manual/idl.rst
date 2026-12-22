@@ -85,7 +85,7 @@ The Python :class:`float<python:float>` type maps to a 64-bit float, which is a 
 Strings
 ^^^^^^^
 
-The Python :class:`str<python:str>` type maps directly to the XCDR string. It is encoded with utf-8. Inside :mod:`types<cyclonedds.idl.types>` there is the :class:`bounded_str<cyclonedds.idl.types.bounded_str>` type for a string with maximum length.
+The Python :class:`str<python:str>` type maps directly to the XCDR string. It is encoded with utf-8. Other languages may send strings that are not valid utf-8, the invalid bytes are then represented by `surrogate escapes`_: byte ``0xe9`` becomes ``"\udce9"``, and is written as ``0xe9`` again. Use ``value.encode('utf-8', 'surrogateescape')`` to get the original bytes. Inside :mod:`types<cyclonedds.idl.types>` there is the :class:`bounded_str<cyclonedds.idl.types.bounded_str>` type for a string with maximum length.
 
 
 .. code-block:: python
@@ -296,3 +296,4 @@ In IDL you can annotate structs and members with several different annotations, 
 
 
 .. _runtype: https://pypi.org/project/runtype/
+.. _surrogate escapes: https://peps.python.org/pep-0383/

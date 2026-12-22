@@ -152,3 +152,16 @@ def test_simple_union():
         b = v1.serialize()
         v2 = tc.SingleUnion.deserialize(b)
         assert v1 == v2
+
+
+@pytest.mark.parametrize("use_version_2", [False, True])
+@pytest.mark.parametrize("data", [b"\xe9", b"caf\xe9 \xc3\xa9", b"\xed\xa0\x80", b"\xff\x80"])
+def test_string_keeps_invalid_utf8(use_version_2, data):
+    @dataclass
+    class StringStruct(IdlStruct):
+        s: str
+
+    sample = StringStruct(data.decode("utf-8", "surrogateescape"))
+    ser = sample.serialize(use_version_2=use_version_2)
+    assert data + b"\0" in ser
+    assert StringStruct.deserialize(ser) == sample

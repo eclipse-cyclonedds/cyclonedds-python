@@ -190,6 +190,15 @@ module kwtest {
         case '\\\\': long backslash;
         case '\\351': long high;
     };
+    const string NOT_UTF8 = "\\351 \\303\\251 \\355\\240\\200";
+    @final struct HashIdBytes {
+        @hashid("\\351") long latin1;
+        @hashid("\\303\\251") long utf8;
+    };
+    @final union HashIdBytesUnion switch (long) {
+        case 1: @hashid("\\351") long latin1;
+        case 2: @hashid("\\377\\303\\251") long mixed;
+    };
 };
 """
 
@@ -204,6 +213,8 @@ IDLC_C_MINIMAL_IDS = {
     "HashId": "155fd7873d9d39ca9786f5871bb9",
     "AutoidHashUnion": "398d905976e165ff5c02239707c6",
     "MemberIdUnion": "ba4c31725fbea61674216627a74d",
+    "HashIdBytes": "c722d228acd616358ca09934f7f0",
+    "HashIdBytesUnion": "6105ae80acbd7e045af8084b5787",
 }
 IDLC_C_COMPLETE_IDS = {
     "CharUnion": "37f273055c1d11aa5275e45ee8d9",
@@ -212,6 +223,8 @@ IDLC_C_COMPLETE_IDS = {
     "HashId": "6dcc04a88fec76c6bbbabf10adb7",
     "AutoidHashUnion": "05bca868e3ab7987f3ff55ce92a7",
     "MemberIdUnion": "01961c87612bf1cb17fdc759fe09",
+    "HashIdBytes": "b2d726911346cfb3942ff29d08ca",
+    "HashIdBytesUnion": "ec816a031d0ec74ec0b04609f343",
 }
 
 
@@ -267,3 +280,7 @@ def test_idlc_generated_keyword_member_matches_c_typeid(tmp_path):
     assert module.CharUnion(quote=1).discriminator == "'"
     assert module.CharUnion(backslash=1).discriminator == "\\"
     assert module.CharUnion(high=1).discriminator == "\xe9"
+
+    # IDL strings may contain bytes that are not valid UTF-8
+    assert module.NOT_UTF8.encode("utf-8", "surrogateescape") == b"\xe9 \xc3\xa9 \xed\xa0\x80"
+    assert module.NOT_UTF8 == "\udce9 \xe9 \udced\udca0\udc80"

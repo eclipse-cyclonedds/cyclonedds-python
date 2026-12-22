@@ -108,7 +108,7 @@ class IDL:
                         # Hash the explicit @hashid string, else the IDL name: members renamed for Python (#105)
                         # carry their IDL name in an annotate.member_name annotation.
                         hash_name = f_annot.get("hash_id") or f_annot.get("name") or name
-                        mid = unpack("<I", md5(hash_name.encode("utf8")).digest()[:4])[0] & 0x0FFFFFFF
+                        mid = unpack("<I", md5(hash_name.encode("utf8", "surrogateescape")).digest()[:4])[0] & 0x0FFFFFFF
                     else:
                         mid = idc
 

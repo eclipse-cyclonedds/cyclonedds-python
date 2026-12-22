@@ -394,6 +394,9 @@ def _union_default_finder(_type, cases):
     if val is None:
         raise TypeError(f"{_type} is not a valid discriminator type for an IdlUnion.")
 
+    if _type == types.char:
+        cases = {ord(label) for label in cases}
+
     while True:
         if val not in cases:
             if _type == types.char:

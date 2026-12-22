@@ -26,8 +26,11 @@
 #include "types.h"
 
 
-/* escape a string for use in a quoted Python string literal, free the result with free */
-static char *escape_string(const char *str, size_t len)
+/* escape text for use in a quoted Python string literal, free the result with free
+
+   A char is a single ISO 8859-1 byte, "\xe9" is the same character in Python. Strings are
+   UTF-8, like the generated file, so there bytes outside the ASCII range are kept as is. */
+static char *escape_text(const char *str, size_t len, bool is_char)
 {
     char *escaped = malloc(len * 4 + 1), *pos = escaped;
     if (escaped == NULL)
@@ -38,7 +41,7 @@ static char *escape_string(const char *str, size_t len)
         if (c == '\\' || c == '"' || c == '\'') {
             *pos++ = '\\';
             *pos++ = (char)c;
-        } else if (c < 0x20 || c == 0x7f) {
+        } else if (c < 0x20 || c == 0x7f || (is_char && c > 0x7f)) {
             pos += snprintf(pos, 5, "\\x%02x", c);
         } else {
             *pos++ = (char)c;
@@ -60,7 +63,7 @@ format_literal(
     switch ((type = idl_type(literal)))
     {
     case IDL_CHAR:
-        escaped = escape_string(&literal->value.chr, 1);
+        escaped = escape_text(&literal->value.chr, 1, true);
         idl_asprintf(&ret, "'%s'", escaped ? escaped : "");
         free(escaped);
         break;
@@ -111,7 +114,7 @@ format_literal(
         idl_asprintf(&ret, "%Lf", literal->value.ldbl);
         break;
     case IDL_STRING:
-        escaped = escape_string(literal->value.str, strlen(literal->value.str));
+        escaped = escape_text(literal->value.str, strlen(literal->value.str), false);
         idl_asprintf(&ret, "\"%s\"", escaped ? escaped : "");
         free(escaped);
         break;
@@ -171,7 +174,7 @@ emit_member_id(
 
         if (a->parameters) {
             const char *hash_name = ((const idl_literal_t *)a->parameters->const_expr)->value.str;
-            char *escaped = escape_string(hash_name, strlen(hash_name));
+            char *escaped = escape_text(hash_name, strlen(hash_name), false);
             idlpy_ctx_printf(ctx, "\n    annotate.member_hash_id(\"%s%s\", \"%s\")",
                 name_prefix, name, escaped ? escaped : "");
             free(escaped);
@@ -753,7 +756,7 @@ print_literal(
     switch ((type = idl_type(literal)))
     {
     case IDL_CHAR:
-        escaped = escape_string(&literal->value.chr, 1);
+        escaped = escape_text(&literal->value.chr, 1, true);
         idlpy_ctx_printf(ctx, "'%s'", escaped ? escaped : "");
         free(escaped);
         break;
@@ -801,7 +804,7 @@ print_literal(
         idlpy_ctx_printf(ctx, "%lf", literal->value.ldbl);
         break;
     case IDL_STRING:
-        escaped = escape_string(literal->value.str, strlen(literal->value.str));
+        escaped = escape_text(literal->value.str, strlen(literal->value.str), false);
         idlpy_ctx_printf(ctx, "\"%s\"", escaped ? escaped : "");
         free(escaped);
         break;

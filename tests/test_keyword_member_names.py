@@ -183,10 +183,12 @@ module kwtest {
     const string ESCAPED = "a\\"b\\\\c\\n\\x01'd";
     const char QUOTE = '\\'';
     const char BACKSLASH = '\\\\';
+    const char HIGH = '\\351';
     @final
     union CharUnion switch (char) {
         case '\\'': long quote;
         case '\\\\': long backslash;
+        case '\\351': long high;
     };
 };
 """
@@ -195,6 +197,7 @@ module kwtest {
 # the types above. Minimal TypeObjects contain no type name, so those do not depend
 # on the module the types are declared in; the complete ones do.
 IDLC_C_MINIMAL_IDS = {
+    "CharUnion": "79fed6d3c81f756a106d39654c6b",
     "MyVariantA": "95f2dc66e6c655251ccbe83e778e",
     "EscapedHashId": "dfd973b66cdc469d8ccd7fd852d2",
     "AutoidHash": "42237e3f92a1ebe977d028a388e8",
@@ -203,6 +206,7 @@ IDLC_C_MINIMAL_IDS = {
     "MemberIdUnion": "ba4c31725fbea61674216627a74d",
 }
 IDLC_C_COMPLETE_IDS = {
+    "CharUnion": "37f273055c1d11aa5275e45ee8d9",
     "EscapedHashId": "5cc06cbc693eb5594942199e2dcb",
     "AutoidHash": "025cbc9f403d9e14a53b058b48fe",
     "HashId": "6dcc04a88fec76c6bbbabf10adb7",
@@ -259,6 +263,7 @@ def test_idlc_generated_keyword_member_matches_c_typeid(tmp_path):
 
     # Strings and characters have to be escaped in the generated Python source
     assert module.ESCAPED == "a\"b\\c\n\x01'd"
-    assert (module.QUOTE, module.BACKSLASH) == ("'", "\\")
+    assert (module.QUOTE, module.BACKSLASH, module.HIGH) == ("'", "\\", "\xe9")
     assert module.CharUnion(quote=1).discriminator == "'"
     assert module.CharUnion(backslash=1).discriminator == "\\"
+    assert module.CharUnion(high=1).discriminator == "\xe9"

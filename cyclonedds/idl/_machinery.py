@@ -97,14 +97,15 @@ class PrimitiveMachine(Machine):
 
 
 class CharMachine(Machine):
+    # An IDL char is a single ISO 8859-1 byte, which maps to the first 256 unicode code points
     def __init__(self):
         self.alignment = 1
 
     def serialize(self, buffer, value, serialize_kind=SerializeKind.DataSample, key_enabled=KeyEnabled.InKeylist):
-        buffer.write('b', 1, ord(value))
+        buffer.write('B', 1, ord(value))
 
     def deserialize(self, buffer, deserialize_kind=DeserializeKind.DataSample, key_enabled=KeyEnabled.InKeylist):
-        return chr(buffer.read('b', 1))
+        return chr(buffer.read('B', 1))
 
     def cdr_key_machine_op(self, skip):
         return [CdrKeyVmOp(CdrKeyVMOpType.StreamStatic, skip, 1, align=1)]

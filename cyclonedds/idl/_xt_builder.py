@@ -1603,6 +1603,10 @@ class XTInterpreter:
             if m_name != m.detail.name:
                 m_annotations["name"] = m.detail.name
 
+            # The id itself comes from member_ids, the annotation is part of the complete TypeObject
+            if m.detail.ann_builtin is not None and m.detail.ann_builtin.hash_id is not None:
+                m_annotations["hash_id"] = m.detail.ann_builtin.hash_id
+
             if isinstance(m_type, XTParseState.Deferred):
                 defers.append((m_name, m.common.member_type_id, m_type, m.common.member_flags.IS_OPTIONAL))
                 m_type = Any
@@ -1670,6 +1674,10 @@ class XTInterpreter:
 
             if m_name != m.detail.name:
                 m_annotations["name"] = m.detail.name
+
+            # The id itself comes from member_ids, the annotation is part of the complete TypeObject
+            if m.detail.ann_builtin is not None and m.detail.ann_builtin.hash_id is not None:
+                m_annotations["hash_id"] = m.detail.ann_builtin.hash_id
 
             if isinstance(m_type, XTParseState.Deferred):
                 defers.append((m_name, m.common.member_type_id, m_type))

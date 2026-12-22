@@ -323,7 +323,8 @@ class Builder:
     def build_machines(cls, _type):
         if issubclass(_type, IdlUnion):
             v1_machine, v2_machine = cls._machine_union(_type)
-            keyless = False
+            # Only the discriminator of a union can be a key
+            keyless = not _type.__idl_discriminator_is_key__
         elif issubclass(_type, IdlStruct):
             v1_machine, v2_machine, keyless = cls._machine_struct(_type)
         else:

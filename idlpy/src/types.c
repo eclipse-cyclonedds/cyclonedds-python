@@ -26,18 +26,74 @@
 #include "types.h"
 
 
+/* number of bytes of the UTF-8 encoded character at the start of str, 0 if it is not valid UTF-8 */
+static size_t utf8_length(const unsigned char *str, size_t len)
+{
+    const unsigned char c = str[0];
+    const size_t n = c < 0x80 ? 1 : c < 0xc2 ? 0 : c < 0xe0 ? 2 : c < 0xf0 ? 3 : c < 0xf5 ? 4 : 0;
+
+    if (n > len)
+        return 0;
+    for (size_t i = 1; i < n; i++) {
+        if ((str[i] & 0xc0) != 0x80)
+            return 0;
+    }
+    /* overlong encodings, surrogates and values above U+10FFFF */
+    if ((c == 0xe0 && str[1] < 0xa0) || (c == 0xed && str[1] > 0x9f) ||
+        (c == 0xf0 && str[1] < 0x90) || (c == 0xf4 && str[1] > 0x8f))
+        return 0;
+    return n;
+}
+
+/* escape text for use in a quoted Python string literal, free the result with free
+
+   A char is a single ISO 8859-1 byte, "\xe9" is the same character in Python. Strings are
+   UTF-8, like the generated file, so there valid UTF-8 is kept as is. IDL allows any byte
+   in a string, what is not valid UTF-8 is represented like Python's surrogateescape error
+   handler does: byte 0xe9 becomes "\udce9". */
+static char *escape_text(const char *str, size_t len, bool is_char)
+{
+    char *escaped = malloc(len * 6 + 1), *pos = escaped;
+    if (escaped == NULL)
+        return NULL;
+
+    for (size_t i = 0; i < len; i++) {
+        const unsigned char c = (unsigned char)str[i];
+        if (c == '\\' || c == '"' || c == '\'') {
+            *pos++ = '\\';
+            *pos++ = (char)c;
+        } else if (c < 0x20 || c == 0x7f || (is_char && c > 0x7f)) {
+            pos += snprintf(pos, 5, "\\x%02x", c);
+        } else {
+            const size_t n = utf8_length((const unsigned char *)str + i, len - i);
+            if (n == 0) {
+                pos += snprintf(pos, 7, "\\udc%02x", c);
+            } else {
+                memcpy(pos, str + i, n);
+                pos += n;
+                i += n - 1;
+            }
+        }
+    }
+    *pos = '\0';
+    return escaped;
+}
+
 static char *
 format_literal(
     idlpy_ctx ctx,
     const idl_literal_t *literal)
 {
     char *ret;
+    char *escaped;
     idl_type_t type;
 
     switch ((type = idl_type(literal)))
     {
     case IDL_CHAR:
-        idl_asprintf(&ret, "'%c'", literal->value.chr);
+        escaped = escape_text(&literal->value.chr, 1, true);
+        idl_asprintf(&ret, "'%s'", escaped ? escaped : "");
+        free(escaped);
         break;
     case IDL_WCHAR:
         idl_asprintf(&ret, "None");
@@ -86,7 +142,9 @@ format_literal(
         idl_asprintf(&ret, "%Lf", literal->value.ldbl);
         break;
     case IDL_STRING:
-        idl_asprintf(&ret, "\"%s\"", literal->value.str);
+        escaped = escape_text(literal->value.str, strlen(literal->value.str), false);
+        idl_asprintf(&ret, "\"%s\"", escaped ? escaped : "");
+        free(escaped);
         break;
     case IDL_ENUM:
         idl_asprintf(&ret, "%s.%s", idl_identifier(idl_parent(literal)), idl_identifier(literal));
@@ -127,6 +185,39 @@ emit_module(
     (void)path;
 
     return ret;
+}
+
+/* emit the @hashid or @id annotation of a struct or union member */
+static void
+emit_member_id(
+    idlpy_ctx ctx,
+    const char *name_prefix,
+    const char *name,
+    const idl_annotation_appl_t *annotations,
+    const idl_declarator_t *declarator)
+{
+    for (const idl_annotation_appl_t *a = annotations; a; a = idl_next(a)) {
+        if (strcmp(a->annotation->name->identifier, "hashid") != 0)
+            continue;
+
+        if (a->parameters) {
+            const char *hash_name = ((const idl_literal_t *)a->parameters->const_expr)->value.str;
+            char *escaped = escape_text(hash_name, strlen(hash_name), false);
+            idlpy_ctx_printf(ctx, "\n    annotate.member_hash_id(\"%s%s\", \"%s\")",
+                name_prefix, name, escaped ? escaped : "");
+            free(escaped);
+        } else {
+            idlpy_ctx_printf(ctx, "\n    annotate.member_hash_id(\"%s%s\")", name_prefix, name);
+        }
+        return;
+    }
+
+    if (declarator->id.annotation != NULL) {
+        idlpy_ctx_printf(ctx, "\n    annotate.member_id(\"%s%s\", %" PRIu32 ")",
+            name_prefix, name,
+            declarator->id.value
+        );
+    }
 }
 
 /* members with multiple declarators result in multiple members */
@@ -201,8 +292,10 @@ emit_field(
     idlpy_ctx_printf(ctx, "\n    %s%s: %s", name_prefix, name, type);
 
     //Reserved Python keywords support (Issue 105)
-    if (name != idlpy_identifier(node) || name_prefix[0] != 0) {
-      idlpy_ctx_printf(ctx, "\n    annotate.member_name(\"%s%s\",\"%s\")", name_prefix, name, idlpy_identifier(node));
+    // `name` is the Python-safe identifier (keywords get a "_" prefix), so compare
+    // it with the IDL identifier and record the IDL name for the XTypes builder.
+    if (strcmp(name, idl_identifier(node)) != 0 || name_prefix[0] != 0) {
+      idlpy_ctx_printf(ctx, "\n    annotate.member_name(\"%s%s\",\"%s\")", name_prefix, name, idl_identifier(node));
     }
     /////////////////////
 
@@ -222,31 +315,14 @@ emit_field(
             idlpy_ctx_printf(ctx, "\n    annotate.external(\"%s\")", name);
         }
 
-        bool hash_id_set = false;
-        for (idl_annotation_appl_t *a = ((idl_node_t *) member)->annotations; a; a = idl_next (a)) {
-            if (!strcmp (a->annotation->name->identifier, "hashid")) {
-                hash_id_set = true;
-                if (a->parameters) {
-
-                    idlpy_ctx_printf(ctx, "\n    annotate.member_hash_id(\"%s\", \"%s\")",
-                        name,
-                        ((const idl_literal_t *)a->parameters->const_expr)->value.str
-                    );
-                } else {
-                    idlpy_ctx_printf(ctx, "\n    annotate.member_hash_id(\"%s\")",
-                        name
-                    );
-                }
-            }
+        emit_member_id(ctx, name_prefix, name, ((const idl_node_t *) member)->annotations, member->declarators);
         // FIXME: implement unit, min, max
-        }
+    }
+    else if (idl_is_case(parent)) {
 
-        if (!hash_id_set && member->declarators->id.annotation != NULL) {
-            idlpy_ctx_printf(ctx, "\n    annotate.member_id(\"%s\", %" PRIu32 ")",
-                name,
-                member->declarators->id.value
-            );
-        }
+        const idl_case_t *mycase = (const idl_case_t*) parent;
+
+        emit_member_id(ctx, name_prefix, name, ((const idl_node_t *) mycase)->annotations, mycase->declarator);
     }
 
     free(type);
@@ -447,6 +523,18 @@ static void union_decoration(idlpy_ctx ctx, const void *node)
         break;
     case IDL_MUTABLE:
         idlpy_ctx_printf(ctx, "@annotate.mutable\n");
+        break;
+    default:
+        break;
+    }
+
+    switch (_union->autoid.value)
+    {
+    case IDL_HASH:
+        idlpy_ctx_printf(ctx, "@annotate.autoid(\"hash\")\n");
+        break;
+    case IDL_SEQUENTIAL:
+        idlpy_ctx_printf(ctx, "@annotate.autoid(\"sequential\")\n");
         break;
     default:
         break;
@@ -690,12 +778,15 @@ print_literal(
     idlpy_ctx ctx,
     const idl_literal_t *literal)
 {
+    char *escaped;
     idl_type_t type;
 
     switch ((type = idl_type(literal)))
     {
     case IDL_CHAR:
-        idlpy_ctx_printf(ctx, "'%c'", literal->value.chr);
+        escaped = escape_text(&literal->value.chr, 1, true);
+        idlpy_ctx_printf(ctx, "'%s'", escaped ? escaped : "");
+        free(escaped);
         break;
     case IDL_BOOL:
         idlpy_ctx_printf(ctx, "%s", literal->value.bln ? "True" : "False");
@@ -741,7 +832,9 @@ print_literal(
         idlpy_ctx_printf(ctx, "%lf", literal->value.ldbl);
         break;
     case IDL_STRING:
-        idlpy_ctx_printf(ctx, "\"%s\"", literal->value.str);
+        escaped = escape_text(literal->value.str, strlen(literal->value.str), false);
+        idlpy_ctx_printf(ctx, "\"%s\"", escaped ? escaped : "");
+        free(escaped);
         break;
     default:
     {

@@ -992,21 +992,15 @@ class XTBuilder:
     def _xt_minimal_struct_member(cls, entity: Type[IdlStruct], name: str, _type: type) -> xt.MinimalStructMember:
         return xt.MinimalStructMember(
             common=cls._xt_common_struct_member(entity, name, _type, True),
-            detail=cls._xt_minimal_member_detail(entity, name, _type)
+            # The name hash must use the IDL name, not the Python-safe one (#105)
+            detail=cls._xt_minimal_member_detail(entity, cls._xt_idl_member_name(entity, name), _type)
         )
 
     @classmethod
     def _xt_complete_struct_member(cls, entity: Type[IdlStruct], name: str, _type: type) -> xt.CompleteStructMember:
-        # Reserved Python keywords support (#105)
-        annotations = get_idl_field_annotations(entity).get(name)
-        realName = annotations["name"] if annotations and "name" in annotations else name
-        #######################
-
         return xt.CompleteStructMember(
             common=cls._xt_common_struct_member(entity, name, _type, False),
-            #Reserved Python keywords support (Issue 105):
-            detail=cls._xt_complete_member_detail(entity, realName, _type)
-            #######################
+            detail=cls._xt_complete_member_detail(entity, name, _type)
         )
 
     @classmethod
@@ -1050,6 +1044,13 @@ class XTBuilder:
         return flag
 
     @classmethod
+    def _xt_idl_member_name(cls, entity: Any, name: str) -> str:
+        # Members renamed for Python (keywords, union `value`/`discriminator`)
+        # carry their IDL name in an annotate.member_name annotation.
+        annotations = get_idl_field_annotations(entity).get(name)
+        return annotations["name"] if annotations and "name" in annotations else name
+
+    @classmethod
     def _xt_minimal_member_detail(cls, entity: Any, name: str, _type: type) -> xt.MinimalMemberDetail:
         hash = md5(name.encode('utf8')).digest()
         return xt.MinimalMemberDetail(
@@ -1061,7 +1062,8 @@ class XTBuilder:
         field_a = get_idl_field_annotations(entity)
         annotations = field_a.get(name, {})
         return xt.CompleteMemberDetail(
-            name=name,
+            # Annotations are stored under the Python name, the TypeObject has the IDL name (#105)
+            name=cls._xt_idl_member_name(entity, name),
             ann_builtin=cls._xt_applied_builtin_member_annotations(annotations, _type),
             ann_custom=None
         )
@@ -1160,23 +1162,17 @@ class XTBuilder:
     ) -> xt.MinimalUnionMember:
         return xt.MinimalUnionMember(
             common=cls._xt_common_union_member(entity, name, _type, True),
-            detail=cls._xt_minimal_member_detail(entity, name, _type.subtype)
+            # The name hash must use the IDL name, not the Python-safe one (#105)
+            detail=cls._xt_minimal_member_detail(entity, cls._xt_idl_member_name(entity, name), _type.subtype)
         )
 
     @classmethod
     def _xt_complete_union_member(
         cls, entity: Type[IdlUnion], name: str, _type: Type[Any]
     ) -> xt.CompleteUnionMember:
-        # Reserved Python keywords support (#105)
-        annotations = get_idl_field_annotations(entity).get(name)
-        realName = annotations["name"] if annotations and "name" in annotations else name
-        #######################
-
         return xt.CompleteUnionMember(
             common=cls._xt_common_union_member(entity, name, _type, False),
-            #Reserved Python keywords support (Issue 105):
-            detail=cls._xt_complete_member_detail(entity, realName, _type.subtype)
-            #######################
+            detail=cls._xt_complete_member_detail(entity, name, _type.subtype)
         )
 
     @classmethod
@@ -1194,6 +1190,8 @@ class XTBuilder:
     def _xt_union_case_label_seq(cls, entity: Type[IdlUnion], name: str, _type: Type[Any]) -> xt.UnionCaseLabelSeq:
         if isclass(entity.__idl_discriminator__) and issubclass(entity.__idl_discriminator__, IdlEnum):
             return [l.value for l in _type.labels] if isinstance(_type, pt.case) else []
+        if entity.__idl_discriminator__ == pt.char:
+            return [ord(l) for l in _type.labels] if isinstance(_type, pt.case) else []
         return _type.labels if isinstance(_type, pt.case) else []
 
     @classmethod
@@ -1607,6 +1605,10 @@ class XTInterpreter:
             if m_name != m.detail.name:
                 m_annotations["name"] = m.detail.name
 
+            # The id itself comes from member_ids, the annotation is part of the complete TypeObject
+            if m.detail.ann_builtin is not None and m.detail.ann_builtin.hash_id is not None:
+                m_annotations["hash_id"] = m.detail.ann_builtin.hash_id
+
             if isinstance(m_type, XTParseState.Deferred):
                 defers.append((m_name, m.common.member_type_id, m_type, m.common.member_flags.IS_OPTIONAL))
                 m_type = Any
@@ -1675,6 +1677,10 @@ class XTInterpreter:
             if m_name != m.detail.name:
                 m_annotations["name"] = m.detail.name
 
+            # The id itself comes from member_ids, the annotation is part of the complete TypeObject
+            if m.detail.ann_builtin is not None and m.detail.ann_builtin.hash_id is not None:
+                m_annotations["hash_id"] = m.detail.ann_builtin.hash_id
+
             if isinstance(m_type, XTParseState.Deferred):
                 defers.append((m_name, m.common.member_type_id, m_type))
                 m_type = Any
@@ -1684,6 +1690,8 @@ class XTInterpreter:
             else:
                 if isclass(discriminator) and issubclass(discriminator, IdlEnum):
                     m_type = pt.case[[discriminator(l) for l in m.common.label_seq], m_type]
+                elif discriminator == pt.char:
+                    m_type = pt.case[[chr(l) for l in m.common.label_seq], m_type]
                 else:
                     m_type = pt.case[m.common.label_seq, m_type]
 

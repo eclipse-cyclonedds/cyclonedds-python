@@ -85,7 +85,7 @@ The Python :class:`float<python:float>` type maps to a 64-bit float, which is a 
 Strings
 ^^^^^^^
 
-The Python :class:`str<python:str>` type maps directly to the XCDR string. It is encoded with utf-8. Inside :mod:`types<cyclonedds.idl.types>` there is the :class:`bounded_str<cyclonedds.idl.types.bounded_str>` type for a string with maximum length.
+The Python :class:`str<python:str>` type maps directly to the XCDR string. It is encoded with utf-8. Other languages may send strings that are not valid utf-8, the invalid bytes are then represented by `surrogate escapes`_: byte ``0xe9`` becomes ``"\udce9"``, and is written as ``0xe9`` again. Use ``value.encode('utf-8', 'surrogateescape')`` to get the original bytes. Inside :mod:`types<cyclonedds.idl.types>` there is the :class:`bounded_str<cyclonedds.idl.types.bounded_str>` type for a string with maximum length.
 
 
 .. code-block:: python
@@ -290,5 +290,10 @@ In IDL you can annotate structs and members with several different annotations, 
       id: int
       value: str
 
+.. note::
+
+   If ``Internal/GenerateKeyhash`` is enabled in the configuration, a writer adds the optional RTPS key hash to its samples. It is computed from the XCDR2 representation of the key, also for samples written as XCDR1, as specified by RTPS 2.5 section 9.6.4.8. The |var-core-project| C releases up to and including 11.1.1 use the XCDR1 representation of the key for XCDR1 samples, therefore the key hashes of the same instance may be different. This only matters for applications that rely on the key hash: |var-core-project| itself uses the key in the data, and exchanges samples with those releases as usual.
+
 
 .. _runtype: https://pypi.org/project/runtype/
+.. _surrogate escapes: https://peps.python.org/pep-0383/

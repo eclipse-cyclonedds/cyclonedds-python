@@ -98,8 +98,8 @@ def emit_discriminator(top_scope: cn.RScope, scope: cn.RScope, random: Random) -
     if d == cn.RTypeDiscriminator.Simple:
         return cn.RType(
             discriminator=d,
-            name=random.choice([ # TODO allow char again "char",
-                "octet",  "short", "unsigned short", "long", "unsigned long"
+            name=random.choice([
+                "char", "octet",  "short", "unsigned short", "long", "unsigned long"
             ])
         )
     elif d == cn.RTypeDiscriminator.Enumerator:
@@ -126,6 +126,10 @@ def emit_field(top_scope: cn.RScope, scope: cn.RScope, xcdr_version: int, random
         type=field_type,
         array_bound=array_bound
     )
+
+
+def _is_union_without_key(entity) -> bool:
+    return isinstance(entity, cn.RUnion) and not entity.discriminator_is_key
 
 
 def emit_struct(top_scope: cn.RScope, xcdr_version: int, random: Random) -> cn.RStruct:
@@ -168,14 +172,14 @@ def emit_struct(top_scope: cn.RScope, xcdr_version: int, random: Random) -> cn.R
             if random.random() < 0.5:
                 break
 
-        # TODO: allow union/bitmask
-        elif (field.type.discriminator == cn.RTypeDiscriminator.Nested and isinstance(field.type.reference, cn.RStruct)) or (field.type.discriminator in [cn.RTypeDiscriminator.BoundedSequence, cn.RTypeDiscriminator.Sequence]):
+        # TODO: allow bitmask
+        elif (field.type.discriminator == cn.RTypeDiscriminator.Nested and isinstance(field.type.reference, (cn.RStruct, cn.RUnion))) or (field.type.discriminator in [cn.RTypeDiscriminator.BoundedSequence, cn.RTypeDiscriminator.Sequence]):
             if random.random() < 0.5:
                 field.annotations.append('key')
 
                 for d in field.key_depending():
-                    if isinstance(d, cn.RUnion) or not d.type_check(lambda l: not isinstance(l.reference, cn.RUnion)):
-                        # TODO: unions not (yet) allowed in keypath
+                    if _is_union_without_key(d) or not d.type_check(lambda l: not _is_union_without_key(l.reference)):
+                        # TODO: unions without a key discriminator not (yet) allowed in keypath
                         field.annotations.remove('key')
                         break
                     if not 'key' in field.annotations:
@@ -238,14 +242,13 @@ def emit_union(top_scope: cn.RScope, xcdr_version: int, random: Random) -> cn.RU
         scope=scope,
         extensibility=ext,
         discriminator=discriminator,
-        discriminator_is_key=False, # TODO union=key support random.choice([True, False]),
+        discriminator_is_key=random.choice([True, False]),
         cases=cases,
         default=default
     )
 
-    if not union.discriminator_is_key:
-        for e in union.depending():
-            e.in_key_path = True
+    for e in union.key_depending() if union.discriminator_is_key else union.depending():
+        e.in_key_path = True
 
     top_scope.entities.append(union)
     return union

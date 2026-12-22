@@ -448,10 +448,7 @@ class UnionMachine(Machine):
         return sum(opsets, [])
 
     def default_initialize(self):
-        return self.type(
-            discriminator=self.type.__idl_default_discriminator__,
-            value=None if self.default is None else self.default.default_initialize()
-        )
+        return _union_from_discriminator(self, self.type.__idl_default_discriminator__)
 
 
 class MappingMachine(Machine):
@@ -1037,10 +1034,7 @@ class DelimitedCdrAppendableUnionMachine(Machine):
         return [CdrKeyVmOp(CdrKeyVMOpType.StreamStatic, skip=True, size=4, align=4)] + sum(opsets, [])
 
     def default_initialize(self):
-        return self.type(
-            discriminator=self.type.__idl_default_discriminator__,
-            value=None if self.default is None else self.default.default_initialize()
-        )
+        return _union_from_discriminator(self, self.type.__idl_default_discriminator__)
 
 
 # Todo: Mutable unions

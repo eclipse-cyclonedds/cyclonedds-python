@@ -175,6 +175,19 @@ module kwtest {
         case 2: @hashid("foo") long bar;
         case 3: long plain;
     };
+    @mutable
+    struct EscapedHashId {
+        @hashid("a\\"b") long quoted;
+        @hashid("path\\\\end") long backslash;
+    };
+    const string ESCAPED = "a\\"b\\\\c\\n\\x01'd";
+    const char QUOTE = '\\'';
+    const char BACKSLASH = '\\\\';
+    @final
+    union CharUnion switch (char) {
+        case '\\'': long quote;
+        case '\\\\': long backslash;
+    };
 };
 """
 
@@ -183,12 +196,14 @@ module kwtest {
 # on the module the types are declared in; the complete ones do.
 IDLC_C_MINIMAL_IDS = {
     "MyVariantA": "95f2dc66e6c655251ccbe83e778e",
+    "EscapedHashId": "dfd973b66cdc469d8ccd7fd852d2",
     "AutoidHash": "42237e3f92a1ebe977d028a388e8",
     "HashId": "155fd7873d9d39ca9786f5871bb9",
     "AutoidHashUnion": "398d905976e165ff5c02239707c6",
     "MemberIdUnion": "ba4c31725fbea61674216627a74d",
 }
 IDLC_C_COMPLETE_IDS = {
+    "EscapedHashId": "5cc06cbc693eb5594942199e2dcb",
     "AutoidHash": "025cbc9f403d9e14a53b058b48fe",
     "HashId": "6dcc04a88fec76c6bbbabf10adb7",
     "AutoidHashUnion": "05bca868e3ab7987f3ff55ce92a7",
@@ -241,3 +256,9 @@ def test_idlc_generated_keyword_member_matches_c_typeid(tmp_path):
     assert {
         name: bytes(type_info[name].complete.typeid_with_size.type_id.value).hex() for name in IDLC_C_COMPLETE_IDS
     } == IDLC_C_COMPLETE_IDS
+
+    # Strings and characters have to be escaped in the generated Python source
+    assert module.ESCAPED == "a\"b\\c\n\x01'd"
+    assert (module.QUOTE, module.BACKSLASH) == ("'", "\\")
+    assert module.CharUnion(quote=1).discriminator == "'"
+    assert module.CharUnion(backslash=1).discriminator == "\\"

@@ -2,6 +2,10 @@
 The key hash is optional and not used by Cyclone DDS itself, but it has to be the same for all writers.
 RTPS 2.5 9.6.4.8: it is the big-endian PLAIN_CDR2 representation of the key, or the MD5 hash thereof if
 the maximum size of that is more than 16 bytes. The data representation of the sample does not matter.
+
+Cyclone DDS C does the same since "Use PLAIN_CDR2 for RTPS KeyHash" (eclipse-cyclonedds/cyclonedds#2498).
+The releases up to and including 11.1.1 use the data representation of the sample, there the key hash of
+an XCDR1 sample may be different.
 """
 
 from dataclasses import dataclass

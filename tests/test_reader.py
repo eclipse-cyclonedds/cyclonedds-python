@@ -4,8 +4,9 @@ import random
 import pytest
 
 from cyclonedds.domain import Domain, DomainParticipant
-from cyclonedds.idl import IdlStruct
-from cyclonedds.idl.annotations import mutable
+from cyclonedds.idl import IdlStruct, IdlUnion
+from cyclonedds.idl.annotations import final, mutable
+from cyclonedds.idl.types import case, int32
 from cyclonedds.internal import InvalidSample
 from cyclonedds.topic import Topic
 from cyclonedds.sub import Subscriber, DataReader
@@ -104,6 +105,29 @@ def test_reader_keyless_mutable_dispose():
     assert len(samples) == 1
     assert isinstance(samples[0], InvalidSample)
     assert samples[0].key_sample == KeylessMutable()
+
+
+@final
+class KeylessUnion(IdlUnion, discriminator=int32):
+    a: case[0, int32]
+    b: case[1, int32]
+
+
+def test_reader_keyless_union_dispose():
+    dp = DomainParticipant(0)
+    tp = Topic(dp, f"KeylessUnion{random.randint(1000000,9999999)}", KeylessUnion)
+    dr = DataReader(dp, tp)
+    dw = DataWriter(dp, tp)
+
+    # All samples of a keyless topic belong to the same instance
+    dw.write(KeylessUnion(a=1))
+    dw.write(KeylessUnion(b=2))
+    assert dr.take(10) == [KeylessUnion(b=2)]
+
+    dw.dispose(KeylessUnion(b=2))
+    samples = dr.take()
+    assert len(samples) == 1
+    assert isinstance(samples[0], InvalidSample)
 
 
 def test_reader_many_instances():

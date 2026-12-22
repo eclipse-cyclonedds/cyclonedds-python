@@ -3,8 +3,9 @@ from dataclasses import dataclass
 import pytest
 import support_modules.test_classes as tc
 
-from cyclonedds.idl import IdlStruct
-from cyclonedds.idl.annotations import appendable, mutable
+from cyclonedds.idl import IdlStruct, IdlUnion
+from cyclonedds.idl.annotations import appendable, final, mutable
+from cyclonedds.idl.types import case, int32
 
 
 @dataclass
@@ -22,6 +23,24 @@ class KeylessAppendable(IdlStruct):
 @mutable
 class KeylessMutable(IdlStruct):
     value: int = 0
+
+
+@final
+class KeylessFinalUnion(IdlUnion, discriminator=int32):
+    a: case[0, int32]
+    b: case[1, int32]
+
+
+@appendable
+class KeylessAppendableUnion(IdlUnion, discriminator=int32):
+    a: case[0, int32]
+    b: case[1, int32]
+
+
+@final
+class KeyedUnion(IdlUnion, discriminator=int32, discriminator_is_key=True):
+    a: case[0, int32]
+    b: case[1, int32]
 
 
 single_test_data = [
@@ -104,6 +123,22 @@ def test_keyless_serialized_key_has_no_payload(keyless_type, use_version_2):
     assert keyless_type.deserialize(
         sample.serialize(use_version_2=use_version_2)
     ) == sample
+
+
+@pytest.mark.parametrize("union_type", [KeylessFinalUnion, KeylessAppendableUnion])
+@pytest.mark.parametrize("use_version_2", [False, True])
+def test_union_without_key_discriminator_is_keyless(union_type, use_version_2):
+    sample = union_type(b=42)
+    assert len(sample.serialize_key(use_version_2=use_version_2)) == 4
+    assert union_type.__idl__.keyless
+    assert union_type.__idl__.serialize_key(sample, use_version_2=use_version_2) == b""
+    assert union_type.__idl__.serialize_key_normalized(sample, use_version_2=use_version_2) == b""
+    assert union_type.deserialize(sample.serialize(use_version_2=use_version_2)) == sample
+
+
+def test_union_with_key_discriminator_is_keyed():
+    KeyedUnion.__idl__.populate()
+    assert not KeyedUnion.__idl__.keyless
 
 
 def test_simple_union():

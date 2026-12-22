@@ -181,9 +181,6 @@ static void check_cdrsize(const unsigned char *buf, uint32_t bufsz, uint16_t enc
 #if 0
     if (!type_is_mutated)
     {
-      // Python serializer doesn't set the amount of padding in the options field, so
-      // bufsz may be up to 3 bytes larger than expected
-      size_t size_pad = (size + 3) & ~(size_t)3;
       char xx[1024], yy[1024];
       is.m_index = 0;
       dds_stream_print_sample (&is, desc, xx, sizeof (xx));
@@ -193,7 +190,7 @@ static void check_cdrsize(const unsigned char *buf, uint32_t bufsz, uint16_t enc
       is.m_size = size;
       dds_stream_print_sample (&is, desc, yy, sizeof (yy));
       printf ("from C:      %4d %s\n", size, yy);
-      assert (size_pad == bufsz);
+      assert (size == bufsz);
       assert (memcmp (buf, os.m_buffer, size) == 0);
     }
 #else
@@ -354,13 +351,16 @@ int main(int argc, char **argv)
 
         uint16_t enc_opts[2];
         ddsi_serdata_to_ser (rserdata, 0, 4, &enc_opts);
-        assert (ddsrt_fromBE2u (enc_opts[1]) == 0);
+        const uint32_t pad = ddsrt_fromBE2u (enc_opts[1]);
+        assert (pad <= DDS_CDR_HDR_PADDING_MASK);
 
         dds_ostream_t keystream;
         dds_ostream_init(&keystream, &dds_cdrstream_default_allocator, 0, xcdr_version_from_enc_identifier (enc_opts[0]));
 
         ddsrt_iovec_t ref = { .iov_len = 0, .iov_base = NULL };
-        uint32_t data_sz = ddsi_serdata_size (rserdata) - 4;
+        // the padding is not part of the data
+        assert (ddsi_serdata_size (rserdata) >= 4 + pad);
+        uint32_t data_sz = ddsi_serdata_size (rserdata) - 4 - pad;
         struct ddsi_serdata * const rserdata_ref = ddsi_serdata_to_ser_ref (rserdata, 4, data_sz, &ref);
         assert(ref.iov_len == data_sz);
         assert(ref.iov_base);
@@ -376,7 +376,6 @@ int main(int argc, char **argv)
         }
 
         // run it through the C serializer and length calculators
-        // python serializer doesn't indicate padding in option field
         check_cdrsize (ref.iov_base, data_sz, enc_opts[0], keystream.m_index, &cdrs_desc, type_is_mutated);
         ddsi_serdata_to_ser_unref (rserdata_ref, &ref);
 

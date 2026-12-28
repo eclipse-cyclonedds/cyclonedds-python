@@ -33,6 +33,9 @@ jobs:
   # get the same version. Each job running `date` itself gave different dates
   # (e.g. the windows-11-arm runner is not on UTC).
   Version:
+    # Only run in the original repository: forks cannot publish to PyPI. The other
+    # jobs need this one, so they are skipped along with it.
+    if: github.repository == 'eclipse-cyclonedds/cyclonedds-python'
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.version.outputs.version }}

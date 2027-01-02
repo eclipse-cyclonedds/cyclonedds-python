@@ -54,6 +54,15 @@ repair-wheel-command = [
     "delvewheel repair -w {dest_dir} --no-mangle-all {wheel}"
 ]
 
+[tool.cibuildwheel.linux]
+
+# auditwheel uses the first patchelf on the PATH. The one in the manylinux_2_28 image (0.17.2)
+# corrupts the idlc executable on x86_64: it segfaults on startup. Fixed in patchelf 0.19.3.
+repair-wheel-command = [
+    "pip install patchelf==0.19.3.0",
+    "auditwheel repair -w {dest_dir} {wheel}"
+]
+
 [tool.cibuildwheel.macos]
 
 # Build for Apple silicon and Intel

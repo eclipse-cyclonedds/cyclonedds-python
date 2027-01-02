@@ -25,15 +25,17 @@ build-verbosity = "1"
 test-command = "pytest -s --verbose {package}/tests"
 test-extras = ["dev"]
 
+# Only used when running cibuildwheel by hand: the workflows choose the version of Cyclone DDS C
+# in .github/actions/build-wheel, which overrides this. Keep the two in sync.
 before-all = [
-    "git clone --branch master --depth 1 https://github.com/eclipse-cyclonedds/cyclonedds.git main",
+    "git clone --branch master --depth 1 https://github.com/eclipse-cyclonedds/cyclonedds.git cyclonedds-src",
     "mkdir cyclonedds-build",
     "mkdir build"
 ]
 
 before-build = [
     "cd build",
-    "cmake ../main -DCMAKE_INSTALL_PREFIX=\"../cyclonedds-build\" -DBUILD_DDSPERF=off -DENABLE_SSL=off -DENABLE_SECURITY=off",
+    "cmake ../cyclonedds-src -DCMAKE_INSTALL_PREFIX=\"../cyclonedds-build\" -DBUILD_DDSPERF=off -DENABLE_SSL=off -DENABLE_SECURITY=off",
     "cmake --build . --config RelWithDebInfo --target install",
     "cd .."
 ]
@@ -43,7 +45,7 @@ before-build = [
 # Add the -A x64 flag to the cyclone build for windows
 before-build = [
     "cd build",
-    'cmake ..\\main -DCMAKE_INSTALL_PREFIX="..\\cyclonedds-build" -A x64 -DBUILD_DDSPERF=off -DENABLE_SSL=off -DENABLE_SECURITY=off',
+    'cmake ..\\cyclonedds-src -DCMAKE_INSTALL_PREFIX="..\\cyclonedds-build" -A x64 -DBUILD_DDSPERF=off -DENABLE_SSL=off -DENABLE_SECURITY=off',
     "cmake --build . --config RelWithDebInfo --target install",
     "cd .."
 ]
@@ -92,7 +94,7 @@ PATH = ".\\\\cyclonedds-build\\\\bin;$PATH"
 select = "*macosx_arm64"
 before-build = [
     "cd build",
-    "cmake ../main -DCMAKE_INSTALL_PREFIX=\"../cyclonedds-build\" -DCMAKE_OSX_ARCHITECTURES=\"arm64\" -DBUILD_DDSPERF=off -DENABLE_SSL=off -DENABLE_SECURITY=off",
+    "cmake ../cyclonedds-src -DCMAKE_INSTALL_PREFIX=\"../cyclonedds-build\" -DCMAKE_OSX_ARCHITECTURES=\"arm64\" -DBUILD_DDSPERF=off -DENABLE_SSL=off -DENABLE_SECURITY=off",
     "cmake --build . --config RelWithDebInfo --target install",
     "cd .."
 ]
@@ -101,7 +103,7 @@ before-build = [
 select = "*macosx_x86_64"
 before-build = [
     "cd build",
-    "cmake ../main -DCMAKE_INSTALL_PREFIX=\"../cyclonedds-build\" -DCMAKE_OSX_ARCHITECTURES=\"x86_64\" -DBUILD_DDSPERF=off -DENABLE_SSL=off -DENABLE_SECURITY=off",
+    "cmake ../cyclonedds-src -DCMAKE_INSTALL_PREFIX=\"../cyclonedds-build\" -DCMAKE_OSX_ARCHITECTURES=\"x86_64\" -DBUILD_DDSPERF=off -DENABLE_SSL=off -DENABLE_SECURITY=off",
     "cmake --build . --config RelWithDebInfo --target install",
     "cd .."
 ]
@@ -111,7 +113,7 @@ before-build = [
 select = "*-win_arm64"
 before-build = [
     "cd build",
-    'cmake ..\\main -DCMAKE_INSTALL_PREFIX="..\\cyclonedds-build" -A ARM64 -DBUILD_DDSPERF=off -DENABLE_SSL=off -DENABLE_SECURITY=off',
+    'cmake ..\\cyclonedds-src -DCMAKE_INSTALL_PREFIX="..\\cyclonedds-build" -A ARM64 -DBUILD_DDSPERF=off -DENABLE_SSL=off -DENABLE_SECURITY=off',
     "cmake --build . --config RelWithDebInfo --target install",
     "cd .."
 ]

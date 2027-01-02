@@ -26,8 +26,33 @@ env:
   PY_VERSION: "3.13"
 
 jobs:
+  # A release must contain the release of Cyclone DDS C with the same version, not
+  # whatever is on its master branch. Check this first, so that nothing is built or
+  # published if the versions do not match or Cyclone DDS C is not tagged yet.
+  Version:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the version and the matching Cyclone DDS C tag
+        id: version
+        shell: bash
+        run: |
+          version=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' setup.py)
+          if [ "$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match version '$version' in setup.py"
+            exit 1
+          fi
+          if ! git ls-remote --exit-code https://github.com/eclipse-cyclonedds/cyclonedds.git "refs/tags/$version"; then
+            echo "::error::Could not find tag $version of Cyclone DDS C: push that tag first, then re-run this workflow"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
   Build_Wheels:
     name: Build_Wheels ${{ matrix.name }}
+    needs: Version
     runs-on: ${{ matrix.image }}
     strategy:
       fail-fast: false
@@ -50,6 +75,7 @@ jobs:
           python-version: ${{ env.PY_VERSION }}
           cibw-version: ${{ env.CIBW_VERSION }}
           artifact-name: wheelhouse-Build_Wheels ${{ matrix.name }}
+          cyclonedds-ref: ${{ needs.Version.outputs.version }}
 
   Publish:
     runs-on: ubuntu-24.04

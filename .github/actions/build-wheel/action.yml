@@ -27,6 +27,9 @@ inputs:
   artifact-name:
     description: Name of the wheelhouse artifact to publish
     required: true
+  cyclonedds-ref:
+    description: Branch or tag of Cyclone DDS C to build into the wheels
+    required: true
 
 runs:
   using: composite
@@ -43,6 +46,12 @@ runs:
     - uses: ./.github/actions/macos-loopback
     - name: Build wheels
       shell: bash
+      env:
+        # Overrides before-all in pyproject.toml, to choose the version of Cyclone DDS C
+        CIBW_BEFORE_ALL: >-
+          git clone --branch ${{ inputs.cyclonedds-ref }} --depth 1 https://github.com/eclipse-cyclonedds/cyclonedds.git cyclonedds-src
+          && mkdir cyclonedds-build
+          && mkdir build
       run: |
         python -m cibuildwheel --output-dir wheelhouse .
     - name: Publish wheels

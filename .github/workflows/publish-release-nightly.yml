@@ -20,7 +20,8 @@ on:
   schedule:
     # Nightly release at 01:17 UTC: away from the date change at midnight and off
     # the top of the hour, when GitHub delays or drops scheduled runs most
-    # (scheduled workflows always run on the default branch)
+    # (scheduled workflows always run on the default branch). Nothing is built if
+    # there are no new commits since the previous nightly, see the Version job.
     - cron: "17 1 * * *"
 
 env:
@@ -37,16 +38,42 @@ jobs:
     # jobs need this one, so they are skipped along with it.
     if: github.repository == 'eclipse-cyclonedds/cyclonedds-python'
     runs-on: ubuntu-24.04
+    permissions:
+      # Required to look up the previous nightly run
+      actions: read
     outputs:
       version: ${{ steps.version.outputs.version }}
+      build: ${{ steps.changes.outputs.build }}
     steps:
       - id: version
         shell: bash
         run: echo "version=$(date -u '+%Y.%m.%d')" >> "$GITHUB_OUTPUT"
+      # Only build if the previous nightly ran on another commit, whether it passed or
+      # failed. Re-running a nightly by hand always builds, e.g. after a network failure.
+      - name: Check for new commits since the previous nightly
+        id: changes
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          build=true
+          if [ "$GITHUB_RUN_ATTEMPT" = "1" ]; then
+            # Build if the lookup fails: better one nightly too many than one missing
+            previous=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/publish-release-nightly.yml/runs?event=schedule&status=completed&per_page=20" \
+              --jq "[.workflow_runs[] | select(.id != $GITHUB_RUN_ID and (.conclusion == \"success\" or .conclusion == \"failure\"))][0].head_sha // \"\"") || previous=""
+            echo "Previous nightly: ${previous:-unknown}, this nightly: $GITHUB_SHA"
+            if [ "$previous" = "$GITHUB_SHA" ]; then
+              build=false
+              echo "::notice::No new commits since the previous nightly, nothing to build"
+            fi
+          fi
+          echo "build=$build" >> "$GITHUB_OUTPUT"
 
   Build_Wheels:
     name: Build_Wheels ${{ matrix.name }}
     needs: Version
+    # Publish needs this job, so it is skipped along with it
+    if: needs.Version.outputs.build == 'true'
     runs-on: ${{ matrix.image }}
     strategy:
       fail-fast: false
